@@ -1,0 +1,33 @@
+name: fork-linux-probe
+
+# One-off: proves the merged tree builds and runs on linux-x64 without publishing a release.
+# Removed once fork.yml carries the linux-x64 target.
+on:
+  push:
+    branches: [fork-linux-target-01a1ec37]
+
+concurrency:
+  group: fork-linux-probe
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: zysys/github-workflows/.github/workflows/fork.yml@57352e0aac9de4021b65725a1c62a442a197239b # v2.0.0
+    permissions:
+      contents: write
+    with:
+      scripts_ref: 57352e0aac9de4021b65725a1c62a442a197239b
+      mirror: main
+      binary: mise
+      check: 'true'
+      build: 'cargo build --release --locked --bin mise'
+      artifact: target/release/mise
+      smoke: '"$BIN" --version'
+      tools: rust
+      targets: >-
+        [{"target":"linux-x64","os":"ubuntu-22.04"}]
+      publish: false
+      force: true
