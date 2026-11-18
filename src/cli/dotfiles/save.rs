@@ -197,6 +197,19 @@ impl DotfilesSave {
             for path in &self.paths {
                 let path = normalize_target(path);
                 let captured = walk.files.keys().any(|file| file.starts_with(&path));
+                let denied = walk.omitted.iter().any(|omitted| {
+                    omitted.path == display_path(&path)
+                        && omitted.reason.starts_with("unreadable:")
+                        && (omitted.reason.contains("Operation not permitted")
+                            || omitted.reason.contains("Permission denied")
+                            || omitted.reason.contains("(os error 1)")
+                            || omitted.reason.contains("(os error 13)"))
+}) || (tracked.entry_for(&path).is_some()
+                    && std::fs::File::open(&path)
+                        .is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied));
+                if denied {
+                    continue;
+                }
                 if !captured {
                     // saving a deleted manual-save path saves the deletion,
                     // provided the path was captured before (a path that

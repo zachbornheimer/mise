@@ -204,7 +204,11 @@ pub(crate) async fn report() -> Result<HistoryReport> {
         tracked_entries: tracked.entries.len(),
         tracked_files,
         local_entries: tracked.local.len(),
-        omitted: walk.omitted,
+        omitted: {
+            let mut omitted = walk.omitted.clone();
+            omitted.extend(content_denials(&walk));
+            omitted
+        },
         nested: walk.nested,
         checkpoints: store.checkpoint_count()?,
         latest,
@@ -221,6 +225,37 @@ pub(crate) async fn report() -> Result<HistoryReport> {
             ))
         }),
     })
+}
+
+/// Files the walk listed but whose contents this process cannot read.
+/// Metadata can succeed while the open is refused, so status asks the
+/// open rather than trusting the listing. One line per path, and only a
+/// permission denial: a vanished file is the walk's own answer.
+fn content_denials(
+    walk: &crate::system::history::tracked::Walk,
+) -> Vec<crate::system::history::store::PathReason> {
+    let mut denied = vec![];
+    for path in walk.files.keys() {
+        let error = match std::fs::File::open(path) {
+            Ok(_) => continue,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::PermissionDenied
+                    && !path.is_symlink() =>
+            {
+                error
+            }
+            Err(_) => continue,
+        };
+        let display = crate::file::display_path(path);
+        if denied.iter().any(|found| found.path == display) {
+            continue;
+        }
+        denied.push(crate::system::history::store::PathReason {
+            path: display,
+            reason: format!("unreadable: {error}"),
+        });
+    }
+    denied
 }
 
 fn plural(count: impl Into<u64>, noun: &str) -> String {

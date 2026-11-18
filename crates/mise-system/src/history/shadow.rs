@@ -524,34 +524,55 @@ impl HistoryRepo {
             }
             None => BTreeMap::new(),
         };
-        // opened once: every cached entry below asks whether its blob is an
+// opened once: every cached entry below asks whether its blob is an
         // encrypted envelope, and opening a repository scans every pack index
         let gix = self.gix()?;
+        let mut denied = vec![];
         for (root, encrypted) in roots.iter_mut().zip(encrypted_by_root) {
             root.files.retain(|rel| !encrypted.contains(rel));
             for rel in encrypted {
                 let live = root.path.join(&rel);
-                let metadata = std::fs::symlink_metadata(&live)?;
-                let (mode, bytes) = if metadata.file_type().is_symlink() {
-                    (
-                        "120000",
-                        path_bytes(&std::fs::read_link(&live)?).into_owned(),
-                    )
-                } else if metadata.is_file() {
-                    #[cfg(unix)]
-                    let executable = {
-                        use std::os::unix::fs::PermissionsExt;
-                        metadata.permissions().mode() & 0o100 != 0
-                    };
-                    #[cfg(not(unix))]
-                    let executable = false;
-                    let bytes = mise_util::agecrypt::read_bounded(
-                        std::fs::File::open(&live)?,
-                        mise_util::agecrypt::MAX_PLAINTEXT_BYTES,
-                    )?;
-                    (if executable { "100755" } else { "100644" }, bytes)
-                } else {
-                    bail!("cannot encrypt non-file {}", display_path(&live));
+                let metadata = match std::fs::symlink_metadata(&live) {
+                    Ok(metadata) => metadata,
+                    Err(error) if super::health::is_permission_denied(&error) => {
+                        denied.push((live, eyre::Report::from(error)));
+                        continue;
+                    }
+                    Err(error) => return Err(error.into()),
+                };
+                let read = (|| -> Result<(String, Vec<u8>)> {
+                    if metadata.file_type().is_symlink() {
+                        return Ok((
+                            "120000".into(),
+                            path_bytes(&std::fs::read_link(&live)?).into_owned(),
+                        ));
+                    }
+                    if metadata.is_file() {
+                        #[cfg(unix)]
+                        let executable = {
+                            use std::os::unix::fs::PermissionsExt;
+                            metadata.permissions().mode() & 0o100 != 0
+                        };
+                        #[cfg(not(unix))]
+                        let executable = false;
+                        let bytes = mise_util::agecrypt::read_bounded(
+                            std::fs::File::open(&live)?,
+                            mise_util::agecrypt::MAX_PLAINTEXT_BYTES,
+                        )?;
+                        return Ok((
+                            if executable { "100755" } else { "100644" }.into(),
+                            bytes,
+                        ));
+                    }
+                    bail!("cannot encrypt non-file {}", display_path(&live))
+                })();
+                let (mode, bytes) = match read {
+                    Ok(read) => read,
+                    Err(error) if super::health::is_permission_denied(&*error) => {
+                        denied.push((live, error));
+                        continue;
+                    }
+                    Err(error) => return Err(error),
                 };
                 let path = history_path(&root.label, &rel)?;
                 let fingerprint = blake3::keyed_hash(&cache_key, &bytes).to_hex().to_string();
@@ -626,6 +647,16 @@ impl HistoryRepo {
         }
         // No encrypted input is ever handed to git add or hash-object.
         let mut captured = self.capture(&roots)?;
+        for (path, error) in denied {
+            let reason = super::store::PathReason {
+                path: display_path(&path),
+                reason: format!("unreadable: {error:#}"),
+            };
+            captured
+                .warnings
+                .push(format!("{} was not captured: {}", reason.path, reason.reason));
+            captured.omitted.push(reason);
+        }
         captured.tree = self.compose(&captured.tree, &overlays)?;
         captured.roots = walk
             .roots

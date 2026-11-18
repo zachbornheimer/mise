@@ -57,6 +57,47 @@ pub const EXECUTABLE_GONE_ADVICE: &str = "the mise executable this watcher runs 
 /// check and cannot read a newer enrollment record.
 pub const STALE_WATCHER_SCHEMA_ADVICE: &str = "the history watcher is running an older mise that cannot read current dotfile tracking metadata; run `mise bootstrap services apply` to restart it on the installed version";
 
+/// What to tell the user when macOS denies a tracked folder to this binary.
+/// Every release installs to a new path, so a previous grant does not cover it.
+pub const MACOS_PRIVACY_HINT: &str = "on macOS, grant this mise binary access to that folder in System Settings > Privacy & Security";
+
+/// The marker a denial report starts with, so a later readable capture can
+/// clear these lines without touching an unrelated degraded reason.
+pub const PERMISSION_DEGRADED_PREFIX: &str = "unreadable: ";
+
+/// Whether `error` is the operating system refusing a read. Only `EPERM`
+/// and `EACCES` are a partial capture; every other failure stays fatal.
+pub fn is_permission_denied(error: &(impl std::error::Error + ?Sized)) -> bool {
+    let mut current = Some(error as &dyn std::error::Error);
+    while let Some(error) = current {
+        if error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
+        {
+            return true;
+        }
+        current = error.source();
+    }
+    false
+}
+
+/// One denial, named once: the path, the operating-system error, and the
+/// grant the binary needs before the next capture can read it.
+pub fn permission_denial(path: &str, error: &str) -> String {
+    format!("{PERMISSION_DEGRADED_PREFIX}{path} ({error}); {MACOS_PRIVACY_HINT}")
+}
+
+/// Replaces denial reports with `denied` and leaves every other degraded
+/// reason where it was. An empty `denied` clears only the denial reports.
+pub fn replace_permission_denials(degraded: &mut Vec<String>, denied: &[String]) {
+    degraded.retain(|line| !line.starts_with(PERMISSION_DEGRADED_PREFIX));
+    for line in denied {
+        if !degraded.iter().any(|existing| existing == line) {
+            degraded.push(line.clone());
+        }
+    }
+}
+
 /// Whether a capture error came from a watcher whose enrollment schema
 /// predates tracked-entry exclusions, includes, and plaintext selection.
 ///
