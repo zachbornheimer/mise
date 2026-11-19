@@ -11,11 +11,13 @@ use eyre::{Result, bail};
 
 pub mod apply;
 mod directories;
-pub(crate) mod files;
+pub mod files;
 pub(crate) mod format;
 pub(crate) mod graph;
 pub mod layout;
 pub mod network;
+#[cfg(test)]
+mod normalized_equal;
 pub mod onboard;
 pub mod origin;
 mod preflight;
