@@ -376,10 +376,10 @@ commands still need their recovery data.
 ## History lock {#history-lock}
 
 Operations that record history take a lock on the history store in
-`MISE_STATE_DIR`. A run that records history waits up to 30 seconds for the
+`MISE_STATE_DIR`. A run that records history waits up to 5 minutes for the
 lock, then fails. [`history.lock_wait`](/configuration/settings.html#history.lock_wait)
-changes the wait; `MISE_HISTORY_LOCK_WAIT=5m mise dot save` waits up to five
-minutes, and `0` fails at once. `mise dot watch` and `mise dot recover` never
+changes the wait; `MISE_HISTORY_LOCK_WAIT=30s mise dot save` waits up to thirty
+seconds, and `0` fails at once. `mise dot watch` and `mise dot recover` never
 wait.
 
 A `mise bootstrap` with nothing tracked and no existing history touches the

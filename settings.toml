@@ -1774,8 +1774,8 @@ env = "MISE_HISTORY_FETCH_INTERVAL"
 type = "Duration"
 
 [history.lock_wait]
-default = "30s"
-description = "How long a command waits for another history operation before failing."
+default = "5m"
+description = "How long a command waits for another history operation before failing. Concurrent saves queue on one lock, so a batch of them needs longer than a single save."
 docs = """
 Operations that record history take a lock on the history store, so only one
 runs at a time. A command that finds the lock held waits this long for it, then
