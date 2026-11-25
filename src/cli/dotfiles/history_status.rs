@@ -157,6 +157,22 @@ pub(crate) async fn report() -> Result<HistoryReport> {
     }
     let (store, tracked, entries) = super::history::open().await?;
     let walk = tracked.walk()?;
+    if let Ok(dump) = std::env::var("MISE_DOT_DUMP_WALK") {
+        let mut out = String::new();
+        for path in walk.files.keys() {
+            out.push_str(&format!("file\t{}\n", path.display()));
+        }
+        for item in &walk.omitted {
+            out.push_str(&format!("omitted\t{}\t{}\n", item.path, item.reason));
+        }
+        for item in &walk.incomplete {
+            out.push_str(&format!("incomplete\t{}\t{}\n", item.path, item.reason));
+        }
+        for path in walk.local.iter().chain(tracked.local.iter()) {
+            out.push_str(&format!("local\t{}\n", path.display()));
+        }
+        std::fs::write(&dump, out)?;
+    }
     walk.report_warnings();
     let tracked_files = walk.roots.iter().map(|root| root.files.len() as u64).sum();
     // an operation still running, or one that crashed: its record is in
