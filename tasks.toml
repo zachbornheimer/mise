@@ -200,7 +200,7 @@ env = { CARGO_TERM_COLOR = "always", "RUST_TEST_THREADS" = "1" }
 # these tasks asserts the matching test count first: a renamed regression must
 # fail its task rather than pass it silently.
 ["test:history:scoped-rollback"]
-description = "unit tests that a path-scoped history rollback records only the paths it restores"
+description = "unit tests that a stale index is extended without replaying history, while the whole live tree is recorded, its preimage stays encrypted, and production rollback then undo round-trips it"
 run = """
 set -eu
 count=$(cargo test --all-features -p mise-system --lib -- --list 2>/dev/null | grep -c 'scoped_rollback' || true)

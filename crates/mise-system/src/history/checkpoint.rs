@@ -1205,18 +1205,40 @@ impl Store {
     }
 }
 
-/// Commits newer than `last`, oldest first, or `None` when `last` is not part
-/// of the ancestry of the branch head.
+/// The commits above `last` on a linear branch, oldest first, or `None` when
+/// the head is not a linear descendant of `last`.
+///
+/// Only a linear suffix can be appended safely: a merge carries side ancestry
+/// that an index built from the first-parent walk would silently omit, and a
+/// topological walk of the whole branch can reach `last` before that side
+/// ancestry. Any commit with other than one parent therefore sends the caller
+/// back to the full rebuild.
 fn fresh_history(repo: &HistoryRepo, last: &str) -> Result<Option<Vec<(String, String)>>> {
+    let gix = repo.gix()?;
+    let Some(mut head) = gix.try_find_reference(HistoryRepo::HISTORY_REF)? else {
+        return Ok(None);
+    };
+    let mut commit = head.peel_to_id()?.detach();
     let mut fresh = vec![];
-    for (commit, message) in repo.history_messages()? {
-        if commit == last {
+    loop {
+        let id = commit.to_string();
+        if id == last {
             fresh.reverse();
             return Ok(Some(fresh));
         }
-        fresh.push((commit, message));
+        let object = gix.find_commit(commit)?;
+        let mut parents = object.parent_ids();
+        let Some(parent) = parents.next() else {
+            return Ok(None);
+        };
+        if parents.next().is_some() {
+            return Ok(None);
+        }
+        let message = object.message_raw()?;
+        let message = String::from_utf8_lossy(message.as_ref()).trim().to_string();
+        fresh.push((id, message));
+        commit = parent.detach();
     }
-    Ok(None)
 }
 
 /// Append annotation metadata to ordinary history and rebuild its derived view.
@@ -2415,8 +2437,8 @@ mod tests {
     /// the whole live tree, the restored path's encrypted preimage is exact,
     /// undo returns it, and no plaintext version is stored.
     #[cfg(unix)]
-    #[test]
-    fn scoped_rollback_refreshes_a_stale_index_without_recapturing_history() -> Result<()> {
+    #[tokio::test]
+    async fn scoped_rollback_refreshes_a_stale_index_without_recapturing_history() -> Result<()> {
         use super::super::manifest::{Enrollment, Manifest};
         use super::super::sync::layout::Roots;
         use super::super::tracked::normalize;
@@ -2579,11 +2601,184 @@ mod tests {
         let preimage = repo.cat_object(&saved.1)?;
         assert_eq!(preimage, b"target live\n");
 
-        // undo returns that exact preimage; the unrelated live edit survives
-        std::fs::write(&target, b"target one\n")?;
-        std::fs::write(&target, &preimage)?;
+        // the production rollback plans, captures its own protective
+        // checkpoint, and restores the saved version
+        let entries = store.list()?;
+        super::super::replay::rollback_with(
+            &store,
+            &tracked,
+            &entries,
+            super::super::replay::RollbackRequest {
+                paths: vec![target.clone()],
+                to: Some(before_index.entries[0].id.to_string()),
+                all: false,
+                dry_run: false,
+                yes: true,
+                force: false,
+            },
+        )
+        .await?;
+        assert_eq!(std::fs::read(&target)?, b"target one\n");
+        assert_eq!(
+            std::fs::read(&unrelated)?,
+            b"other live\n",
+            "an unrelated live edit survives a path rollback"
+        );
+
+        // the operation's protective checkpoint is where undo reads from:
+        // its target blob is encrypted and decrypts to the live preimage
+        let after_rollback = store.list()?;
+        let operation = after_rollback
+            .iter()
+            .rev()
+            .find(|entry| {
+                entry.checkpoint.operation.as_ref().is_some_and(|op| {
+                    op.undoes.is_none() && op.before.is_some() && !op.affected.is_empty()
+                })
+            })
+            .expect("the rollback recorded an operation");
+        let op = operation.checkpoint.operation.clone().unwrap();
+        let before_uuid = op.before.clone().unwrap();
+        let before = after_rollback
+            .iter()
+            .find(|entry| entry.checkpoint.uuid == before_uuid)
+            .expect("the protective checkpoint is listed");
+        let tree = before.checkpoint.tree.snapshot.clone().unwrap();
+        let object = repo
+            .object_at(&tree, &target_path)?
+            .expect("the protective checkpoint holds the restored path");
+        assert!(
+            repo.cat_object(&object.1)?
+                .starts_with(b"mise-encrypted-file-v1\n"),
+            "a protective preimage stays encrypted at rest"
+        );
+        let saved = super::super::sync::files::decrypt(repo, &target_path, &object, false)?;
+        assert_eq!(repo.cat_object(&saved.1)?, b"target live\n");
+
+        // production undo restores that exact preimage; the unrelated edit
+        // is still untouched and nothing this test wrote stands in for undo
+        let entries = store.list()?;
+        super::super::replay::undo_with(
+            &store,
+            &tracked,
+            &entries,
+            super::super::replay::UndoRequest {
+                reference: None,
+                dry_run: false,
+                yes: true,
+            },
+        )
+        .await?;
         assert_eq!(std::fs::read(&target)?, b"target live\n");
         assert_eq!(std::fs::read(&unrelated)?, b"other live\n");
+        Ok(())
+    }
+
+    /// A merge in the fresh suffix must never be walked by first parent: its
+    /// side ancestry can precede the indexed tip in any topological order, so
+    /// an appended index would omit it. The incremental result is compared
+    /// against a full rebuild.
+    #[cfg(unix)]
+    #[test]
+    fn scoped_rollback_merge_suffix_matches_a_full_rebuild() -> Result<()> {
+        use super::super::sync::layout::Roots;
+        use super::super::tracked::normalize;
+        use crate::files::{FileMode, FilePolicy};
+
+        let state = tempfile::tempdir()?;
+        let store = Store::open_in(state.path())?;
+        let Some(repo) = store.repo() else {
+            return Ok(());
+        };
+        let home = tempfile::Builder::new()
+            .prefix(".history-merge-index-")
+            .tempdir_in(&Roots::current().home)?;
+        const AGE_KEY: &str =
+            "AGE-SECRET-KEY-142E7VJ8GUWR94MXDCYQJ7ZTQZRXKQSP9PUJU8HUQJ206QN7QPV4SM5QRL8";
+        const RECIPIENT: &str = "age1fuvsfq02qr5ju0nhh3rulrwracymjljlr5j49kres24ltd3fjq0s9z9d8l";
+        let mut key = mise_util::testing::EnvVarGuard::new();
+        key.set("MISE_AGE_KEY", AGE_KEY);
+        let target = normalize(home.path()).join("config.yml");
+        std::fs::write(&target, "one\n")?;
+        let mut policy = FilePolicy::for_mode(FileMode::Track);
+        policy.encrypt = true;
+        let entry = TrackedEntry::new(target.clone(), "track", policy);
+        let enrollment = super::super::manifest::Enrollment {
+            path: entry.tree_path(&target)?,
+            autosave: true,
+            encrypt: true,
+            allow_plaintext: None,
+            variants: vec![],
+            exclude: None,
+            include: None,
+        };
+        let tracked = TrackedSet {
+            manifest: super::super::manifest::Manifest {
+                enrollment: vec![enrollment],
+                recipients: vec![RECIPIENT.into()],
+                ..Default::default()
+            },
+            entries: vec![entry],
+            ..Default::default()
+        };
+        let mut draft = Draft::new(Trigger::Save);
+        draft.explicit_paths = vec![target.clone()];
+        let Outcome::Created(_) = store.attempt(&tracked, draft)? else {
+            panic!("no baseline checkpoint")
+        };
+        std::fs::write(&target, "two\n")?;
+        let mut draft = Draft::new(Trigger::Save);
+        draft.explicit_paths = vec![target.clone()];
+        let Outcome::Created(_) = store.attempt(&tracked, draft)? else {
+            panic!("no second checkpoint")
+        };
+        let index = store::load_index_in(state.path())?;
+        let first = index.entries[0].commit.clone();
+        let last = index.entries[1].commit.clone();
+        let tree = repo.output_tree_of(&last)?;
+
+        // a side checkpoint branched below the indexed tip; a first-parent
+        // walk from the merge reaches `last` without ever seeing it
+        repo.update_history_head(&first, Some(&last))?;
+        let side = test_checkpoint("side-checkpoint", Some(&tree));
+        let side_commit = repo.write_checkpoint(Some(&tree), &side)?;
+        let merge = test_checkpoint("merge-checkpoint", Some(&tree));
+        let message = format!(
+            "{}\n\n{}{}",
+            merge.description,
+            HistoryRepo::RECORD_TRAILER,
+            serde_json::to_string(&merge.for_commit())?
+        );
+        let merge_commit = repo.commit_tree(&tree, vec![&last, &side_commit], &message)?;
+        repo.update_history_head(&merge_commit, Some(&side_commit))?;
+
+        let rows = |index: &store::Index| -> Vec<(u64, String, String, String, String)> {
+            index
+                .entries
+                .iter()
+                .map(|entry| {
+                    (
+                        entry.id,
+                        entry.uuid.clone(),
+                        entry.commit.clone(),
+                        entry.created_at.clone(),
+                        format!("{:?}", entry.trigger),
+                    )
+                })
+                .collect()
+        };
+        let incremental = store.rebuild_index_locked()?;
+        let incremental = rows(&incremental);
+        let existing = store::load_index_in(state.path())?;
+        let full = rows(&store.rebuild_full_index_locked(repo, existing)?);
+        assert_eq!(
+            incremental, full,
+            "an incremental index must equal a full rebuild"
+        );
+        assert!(
+            incremental.iter().any(|row| row.2 == side_commit),
+            "the merge's side ancestry is not omitted"
+        );
         Ok(())
     }
 }
