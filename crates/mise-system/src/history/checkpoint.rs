@@ -282,10 +282,17 @@ impl Store {
             return Ok(Outcome::Unchanged);
         }
         let mut index = store::load_index_in(&self.state_dir)?;
-        if let Some(repo) = &self.repo
-            && repo.ref_oid(HistoryRepo::HISTORY_REF)?.as_deref()
-                != index.entries.last().map(|entry| entry.commit.as_str())
-        {
+        // Append only to an index current in both senses: the branch head it
+        // ends at, and the local context that localized its entries. Otherwise
+        // the capture would stamp the current context onto stale views.
+        let head_matches = match &self.repo {
+            Some(repo) => {
+                repo.ref_oid(HistoryRepo::HISTORY_REF)?.as_deref()
+                    == index.entries.last().map(|entry| entry.commit.as_str())
+            }
+            None => true,
+        };
+        if !head_matches || !store::index_context_matches_in(&self.state_dir)? {
             index = self.rebuild_index_locked()?;
         }
         // Metadata-only records (for example an operation while git was
@@ -1036,21 +1043,32 @@ impl Store {
         let Some(repo) = &self.repo else {
             return store::load_index_in(&self.state_dir);
         };
-        let existing = store::load_index_in(&self.state_dir)?;
-        if let Some(last) = existing.entries.last()
-            && let Some(head) = repo.ref_oid(HistoryRepo::HISTORY_REF)?
-            && head != last.commit
-            // The index's entries carry metadata localized to the context
-            // that derived it, so an index from another HOME or configuration
-            // must be replayed, not extended. The newest baseline's view must
-            && store::index_context_matches_in(&self.state_dir)?
-            // also still hold the snapshot a capture composes against.
-            && store::read_meta_cache_in(&self.state_dir, &last.uuid)?
-                .is_some_and(|checkpoint| checkpoint.tree.snapshot.is_some())
-            && let Some(fresh) = fresh_history(repo, &last.commit)?
-            && let Some(index) = self.append_index_locked(repo, existing.clone(), fresh)?
-        {
-            return Ok(index);
+        let mut existing = store::load_index_in(&self.state_dir)?;
+        // The index's entries carry metadata localized to the context that
+        // derived it, so an index from another HOME or configuration must be
+        // replayed, not extended. The newest baseline's view must also still
+        // hold the snapshot a capture composes against.
+        let extend = match existing.entries.last() {
+            Some(last) => {
+                repo.ref_oid(HistoryRepo::HISTORY_REF)?.as_deref() != Some(last.commit.as_str())
+                    && store::index_context_matches_in(&self.state_dir)?
+                    && store::read_meta_cache_in(&self.state_dir, &last.uuid)?
+                        .is_some_and(|checkpoint| checkpoint.tree.snapshot.is_some())
+            }
+            None => false,
+        };
+        if extend {
+            let last = existing
+                .entries
+                .last()
+                .expect("checked above")
+                .commit
+                .clone();
+            if let Some(fresh) = fresh_history(repo, &last)?
+                && self.append_index_locked(repo, &mut existing, fresh)?
+            {
+                return Ok(existing);
+            }
         }
         self.rebuild_full_index_locked(repo, existing)
     }
@@ -1135,9 +1153,9 @@ impl Store {
     fn append_index_locked(
         &self,
         repo: &HistoryRepo,
-        mut index: store::Index,
+        index: &mut store::Index,
         commits: Vec<(String, String)>,
-    ) -> Result<Option<store::Index>> {
+    ) -> Result<bool> {
         let gix = repo.gix()?;
         let mut parsed = Vec::with_capacity(commits.len());
         let mut annotations: BTreeMap<String, Vec<Annotation>> = BTreeMap::new();
@@ -1156,16 +1174,24 @@ impl Store {
         // index row (id, commit, time, trigger) does not change, and the
         // commit cache must stay annotation-free so removing the annotation
         // restores the derived metadata. Only the view is refreshed.
-        for (target, annotations) in &annotations {
+        //
+        // A view derived here would have to re-apply every annotation this
+        // commit already carried above the loaded view; the full rebuild
+        // applies them in ancestry order. Load every view before touching
+        // anything, so a missing one leaves the index whole for that rebuild.
+        let mut views = BTreeMap::new();
+        for target in annotations.keys() {
             let Some(entry) = index.entries.iter().find(|entry| &entry.commit == target) else {
                 continue;
             };
-            // A view derived here would have to re-apply every annotation
-            // this commit already carried above the loaded view; the full
-            // rebuild applies them in ancestry order, so let it derive it.
-            let Some(mut checkpoint) = store::read_meta_cache_in(&self.state_dir, &entry.uuid)?
-            else {
-                return Ok(None);
+            let Some(checkpoint) = store::read_meta_cache_in(&self.state_dir, &entry.uuid)? else {
+                return Ok(false);
+            };
+            views.insert(target.clone(), checkpoint);
+        }
+        for (target, annotations) in &annotations {
+            let Some(mut checkpoint) = views.remove(target) else {
+                continue;
             };
             for annotation in annotations {
                 annotation.apply_to(&mut checkpoint);
@@ -1211,7 +1237,7 @@ impl Store {
         );
         store::write_index_in(&self.state_dir, &index)?;
         store::write_index_context_in(&self.state_dir)?;
-        Ok(Some(index))
+        Ok(true)
     }
 }
 
@@ -2886,17 +2912,12 @@ mod tests {
             store::read_meta_cache_in(state.path(), &last.uuid)?.expect("the baseline is cached");
         sentinel.description = "stale-context view".into();
         store::write_meta_cache_in(state.path(), &sentinel)?;
-        std::fs::remove_file(store::index_context_file_in(state.path()))?;
+        let context = store::index_context_file_in(state.path());
+        let mut stamp: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&context)?)?;
+        stamp["home"] = serde_json::Value::String("/some/other/home".into());
+        std::fs::write(&context, serde_json::to_string(&stamp)?)?;
 
-        repo.write_annotation(
-            &last.commit,
-            &Annotation {
-                description: Some("advance".into()),
-                description_source: None,
-                labels: None,
-                updated_at: store::now_rfc3339(),
-            },
-        )?;
         std::fs::write(&target, "target live\n")?;
         super::super::shadow::reset_read_meta_calls();
         let mut draft = Draft::new(Trigger::RollbackBefore);
@@ -2907,7 +2928,11 @@ mod tests {
         };
         assert!(
             super::super::shadow::read_meta_calls() > 1,
-            "an index of unknown derivation context is replayed, not trusted"
+            "an index from another context is replayed, not trusted"
+        );
+        assert!(
+            store::index_context_matches_in(state.path())?,
+            "the replay restamps the index with this context"
         );
         let view =
             store::read_meta_cache_in(state.path(), &last.uuid)?.expect("the view is rebuilt");
