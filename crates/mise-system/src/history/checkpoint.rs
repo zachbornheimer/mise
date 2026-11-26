@@ -1026,11 +1026,39 @@ impl Store {
         self.rebuild_index_locked()
     }
 
+    /// Brings the local index up to the branch head.
+    ///
+    /// When the index already covers an ancestor of the head, only the commits
+    /// above it are read: a pulled checkpoint or an annotation must not replay
+    /// and re-derive every historical commit before a capture.
     pub(crate) fn rebuild_index_locked(&self) -> Result<Index> {
         let Some(repo) = &self.repo else {
             return store::load_index_in(&self.state_dir);
         };
         let existing = store::load_index_in(&self.state_dir)?;
+        if let Some(last) = existing.entries.last()
+            && let Some(head) = repo.ref_oid(HistoryRepo::HISTORY_REF)?
+            && head != last.commit
+            && repo.is_ancestor(&last.commit, &head)?
+            // A capture composes against the previous content baseline; when
+            // its metadata is gone the index cannot be extended safely, so
+            // the history is replayed instead.
+            && store::read_meta_cache_in(&self.state_dir, &last.uuid)?
+                .is_some_and(|checkpoint| checkpoint.tree.snapshot.is_some())
+            && let Some(fresh) = fresh_history(repo, &last.commit)?
+        {
+            return self.append_index_locked(repo, existing, fresh);
+        }
+        self.rebuild_full_index_locked(repo, existing)
+    }
+
+    /// Recomputes the index from ordinary ancestry, re-deriving a checkpoint's
+    /// metadata whenever its cache is absent.
+    fn rebuild_full_index_locked(
+        &self,
+        repo: &HistoryRepo,
+        existing: store::Index,
+    ) -> Result<Index> {
         let mut entries = vec![];
         let commits: Vec<_> = repo
             .history_messages()?
@@ -1096,6 +1124,99 @@ impl Store {
         store::write_index_in(&self.state_dir, &index)?;
         Ok(index)
     }
+
+    /// Extends an index that already covers `last` with only the commits above
+    /// it. Existing checkpoint ids are kept; new checkpoints and annotations
+    /// apply in ancestry order, as a full rebuild would have ordered them.
+    fn append_index_locked(
+        &self,
+        repo: &HistoryRepo,
+        mut index: store::Index,
+        commits: Vec<(String, String)>,
+    ) -> Result<store::Index> {
+        let gix = repo.gix()?;
+        let mut parsed = Vec::with_capacity(commits.len());
+        let mut annotations: BTreeMap<String, Vec<Annotation>> = BTreeMap::new();
+        for (commit, message) in commits {
+            let annotation = HistoryRepo::annotation_from_message(&message)?;
+            if let Some((target, annotation)) = &annotation {
+                annotations
+                    .entry(target.clone())
+                    .or_default()
+                    .push(annotation.clone());
+            }
+            parsed.push((commit, annotation));
+        }
+        let mut caches = store::CacheBatch::new(&self.state_dir);
+        // An annotation names a checkpoint that may already be indexed: its
+        // index row (id, commit, time, trigger) does not change, and the
+        // commit cache must stay annotation-free so removing the annotation
+        // restores the derived metadata. Only the view is refreshed.
+        for (target, annotations) in &annotations {
+            let Some(entry) = index.entries.iter().find(|entry| &entry.commit == target) else {
+                continue;
+            };
+            if let Some(mut checkpoint) = store::read_meta_cache_in(&self.state_dir, &entry.uuid)? {
+                for annotation in annotations {
+                    annotation.apply_to(&mut checkpoint);
+                }
+                caches.write_meta(&checkpoint)?;
+            }
+        }
+        let mut next_id = index.next_id.max(1);
+        for (commit, annotation) in parsed {
+            if annotation.is_some() {
+                continue;
+            }
+            let mut checkpoint = match store::read_commit_meta_cache_in(&self.state_dir, &commit)? {
+                Some(checkpoint) => checkpoint,
+                None => {
+                    let checkpoint = HistoryRepo::read_meta_in(&gix, &commit)?;
+                    caches.write_commit_meta(&commit, &checkpoint)?;
+                    checkpoint
+                }
+            };
+            if let Some(annotations) = annotations.get(&commit) {
+                for annotation in annotations {
+                    annotation.apply_to(&mut checkpoint);
+                }
+            }
+            caches.write_meta(&checkpoint)?;
+            index.entries.push(IndexEntry {
+                id: next_id,
+                uuid: checkpoint.uuid,
+                commit,
+                created_at: checkpoint.created_at,
+                trigger: checkpoint.trigger,
+            });
+            next_id += 1;
+        }
+        caches.finish()?;
+        index.next_id = next_id.max(
+            index
+                .entries
+                .iter()
+                .map(|entry| entry.id + 1)
+                .max()
+                .unwrap_or(1),
+        );
+        store::write_index_in(&self.state_dir, &index)?;
+        Ok(index)
+    }
+}
+
+/// Commits newer than `last`, oldest first, or `None` when `last` is not part
+/// of the ancestry of the branch head.
+fn fresh_history(repo: &HistoryRepo, last: &str) -> Result<Option<Vec<(String, String)>>> {
+    let mut fresh = vec![];
+    for (commit, message) in repo.history_messages()? {
+        if commit == last {
+            fresh.reverse();
+            return Ok(Some(fresh));
+        }
+        fresh.push((commit, message));
+    }
+    Ok(None)
 }
 
 /// Append annotation metadata to ordinary history and rebuild its derived view.
@@ -2286,5 +2407,183 @@ mod tests {
         let mut described = Draft::new(Trigger::Edit);
         described.description = Some("x".into());
         assert!(described.has_metadata());
+    }
+
+    /// A capture after history moved on (a pulled checkpoint, or an
+    /// annotation) extends the index with only the new commits: it does not
+    /// replay and re-derive every historical checkpoint. The snapshot is still
+    /// the whole live tree, the restored path's encrypted preimage is exact,
+    /// undo returns it, and no plaintext version is stored.
+    #[cfg(unix)]
+    #[test]
+    fn scoped_rollback_refreshes_a_stale_index_without_recapturing_history() -> Result<()> {
+        use super::super::manifest::{Enrollment, Manifest};
+        use super::super::sync::layout::Roots;
+        use super::super::tracked::normalize;
+        use crate::files::{FileMode, FilePolicy};
+        use mise_util::testing::EnvVarGuard;
+
+        // the throwaway key pair the encrypted-capture e2e test uses
+        const AGE_KEY: &str =
+            "AGE-SECRET-KEY-142E7VJ8GUWR94MXDCYQJ7ZTQZRXKQSP9PUJU8HUQJ206QN7QPV4SM5QRL8";
+        const RECIPIENT: &str = "age1fuvsfq02qr5ju0nhh3rulrwracymjljlr5j49kres24ltd3fjq0s9z9d8l";
+
+        let mut key = EnvVarGuard::new();
+        key.set("MISE_AGE_KEY", AGE_KEY);
+        let state = tempfile::tempdir()?;
+        let store = Store::open_in(state.path())?;
+        let Some(repo) = store.repo() else {
+            return Ok(());
+        };
+        let home = tempfile::Builder::new()
+            .prefix(".history-stale-index-")
+            .tempdir_in(&Roots::current().home)?;
+        let base = normalize(home.path());
+        let target = base.join("config.yml");
+        let unrelated = base.join("other.yml");
+        std::fs::write(&target, "target one\n")?;
+        std::fs::write(&unrelated, "other one\n")?;
+        let enroll = |path: &Path| -> Result<(TrackedEntry, Enrollment)> {
+            let mut policy = FilePolicy::for_mode(FileMode::Track);
+            policy.encrypt = true;
+            let entry = TrackedEntry::new(path.to_path_buf(), "track", policy);
+            let enrollment = Enrollment {
+                path: entry.tree_path(path)?,
+                autosave: true,
+                encrypt: true,
+                allow_plaintext: None,
+                variants: vec![],
+                exclude: None,
+                include: None,
+            };
+            Ok((entry, enrollment))
+        };
+        let (target_entry, target_enrollment) = enroll(&target)?;
+        let (unrelated_entry, unrelated_enrollment) = enroll(&unrelated)?;
+        let tracked = TrackedSet {
+            manifest: Manifest {
+                enrollment: vec![target_enrollment, unrelated_enrollment],
+                recipients: vec![RECIPIENT.into()],
+                ..Default::default()
+            },
+            entries: vec![target_entry, unrelated_entry],
+            ..Default::default()
+        };
+        let target_path = tracked.entries[0].tree_path(&target)?;
+
+        // two checkpoints the index already covers
+        let mut draft = Draft::new(Trigger::Save);
+        draft.explicit_paths = vec![target.clone(), unrelated.clone()];
+        let Outcome::Created(_) = store.attempt(&tracked, draft)? else {
+            panic!("no baseline checkpoint")
+        };
+        std::fs::write(&target, "target saved\n")?;
+        let mut draft = Draft::new(Trigger::Save);
+        draft.explicit_paths = vec![target.clone()];
+        let Outcome::Created(_) = store.attempt(&tracked, draft)? else {
+            panic!("no second checkpoint")
+        };
+        let before_index = store::load_index_in(state.path())?;
+        let before_ids: Vec<u64> = before_index.entries.iter().map(|entry| entry.id).collect();
+        assert_eq!(before_ids.len(), 2);
+        // a cold historical metadata cache must not be re-derived either:
+        // drop every cached commit except the newest baseline
+        let commits_dir = ["history/index/commits", "index/commits"]
+            .iter()
+            .map(|relative| state.path().join(relative))
+            .find(|dir| dir.is_dir())
+            .expect("commit metadata cache directory");
+        let keep = format!("{}.json", before_index.entries[1].commit);
+        for entry in std::fs::read_dir(commits_dir)? {
+            let entry = entry?;
+            if entry.file_name() != keep.as_str() {
+                std::fs::remove_file(entry.path())?;
+            }
+        }
+
+        // history moves on without the index: an annotation at the tip
+        let tip = before_index.entries.last().unwrap().commit.clone();
+        repo.write_annotation(
+            &tip,
+            &Annotation {
+                description: Some("stale advance".into()),
+                description_source: None,
+                labels: None,
+                updated_at: store::now_rfc3339(),
+            },
+        )?;
+        assert_ne!(
+            repo.ref_oid(HistoryRepo::HISTORY_REF)?.as_deref(),
+            Some(tip.as_str())
+        );
+
+        // a rollback's protective capture: the whole live tree is still
+        // recorded, but no historical metadata is re-derived
+        std::fs::write(&target, "target live\n")?;
+        std::fs::write(&unrelated, "other live\n")?;
+        super::super::shadow::reset_read_meta_calls();
+        let mut draft = Draft::new(Trigger::RollbackBefore);
+        draft.protective = true;
+        draft.explicit_paths = vec![target.clone()];
+        let Outcome::Created(before) = store.attempt(&tracked, draft)? else {
+            panic!("no protective checkpoint")
+        };
+        // the missing historical cache would force a full replay; the
+        // incremental refresh reads only the checkpoint it appends
+        assert_eq!(
+            super::super::shadow::read_meta_calls(),
+            1,
+            "a stale index is extended, not replayed"
+        );
+        let after_ids: Vec<u64> = store::load_index_in(state.path())?
+            .entries
+            .iter()
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(&after_ids[..before_ids.len()], before_ids.as_slice());
+        assert!(after_ids[before_ids.len()] > before_ids[1]);
+        assert_eq!(
+            before.checkpoint.changes.modified,
+            vec![display_path(&target), display_path(&unrelated)],
+            "the protective checkpoint still records the whole live tree"
+        );
+
+        // the restored path's preimage is exact and encrypted at rest, and no
+        // plaintext version was stored
+        let tree = before.checkpoint.tree.snapshot.clone().unwrap();
+        let target_object = repo
+            .object_at(&tree, &target_path)?
+            .expect("the checkpoint holds the restored path");
+        assert!(
+            repo.cat_object(&target_object.1)?
+                .starts_with(b"mise-encrypted-file-v1\n")
+        );
+        for plaintext in [
+            b"target one\n".as_slice(),
+            b"target saved\n".as_slice(),
+            b"target live\n".as_slice(),
+            b"other live\n".as_slice(),
+        ] {
+            let oid = gix::objs::compute_hash(
+                repo.gix()?.object_hash(),
+                gix::object::Kind::Blob,
+                plaintext,
+            )?;
+            assert!(
+                repo.gix()?.find_header(oid).is_err(),
+                "no plaintext version may be stored: {}",
+                String::from_utf8_lossy(plaintext)
+            );
+        }
+        let saved = super::super::sync::files::decrypt(repo, &target_path, &target_object, false)?;
+        let preimage = repo.cat_object(&saved.1)?;
+        assert_eq!(preimage, b"target live\n");
+
+        // undo returns that exact preimage; the unrelated live edit survives
+        std::fs::write(&target, b"target one\n")?;
+        std::fs::write(&target, &preimage)?;
+        assert_eq!(std::fs::read(&target)?, b"target live\n");
+        assert_eq!(std::fs::read(&unrelated)?, b"other live\n");
+        Ok(())
     }
 }

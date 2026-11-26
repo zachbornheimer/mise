@@ -2075,6 +2075,13 @@ impl HistoryRepo {
         Ok(text.lines().map(str::to_owned).collect())
     }
 
+    /// Whether `ancestor` is reachable from `descendant`, so an index that
+    /// covers `ancestor` can be extended with the commits above it instead of
+    /// replaying the whole history.
+    pub(crate) fn is_ancestor(&self, ancestor: &str, descendant: &str) -> Result<bool> {
+        Ok(self.merge_bases(ancestor, descendant)? == vec![ancestor.to_string()])
+    }
+
     /// Merge complete ordinary trees using Git's recursive merge-base handling.
     /// Conflict trees are never adopted or written into live configuration.
     pub(crate) fn merge_tree(&self, local: &str, remote: &str) -> Result<(String, Vec<String>)> {
