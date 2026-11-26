@@ -887,6 +887,7 @@ impl Store {
             index.next_id = id + 1;
         }
         store::write_index_in(&self.state_dir, &index)?;
+        store::write_index_context_in(&self.state_dir)?;
         debug!(
             "history: recorded checkpoint {id} ({}): {}",
             checkpoint.trigger.as_str(),
@@ -1039,15 +1040,17 @@ impl Store {
         if let Some(last) = existing.entries.last()
             && let Some(head) = repo.ref_oid(HistoryRepo::HISTORY_REF)?
             && head != last.commit
-            && repo.is_ancestor(&last.commit, &head)?
-            // A capture composes against the previous content baseline; when
-            // its metadata is gone the index cannot be extended safely, so
-            // the history is replayed instead.
+            // The index's entries carry metadata localized to the context
+            // that derived it, so an index from another HOME or configuration
+            // must be replayed, not extended. The newest baseline's view must
+            && store::index_context_matches_in(&self.state_dir)?
+            // also still hold the snapshot a capture composes against.
             && store::read_meta_cache_in(&self.state_dir, &last.uuid)?
                 .is_some_and(|checkpoint| checkpoint.tree.snapshot.is_some())
             && let Some(fresh) = fresh_history(repo, &last.commit)?
+            && let Some(index) = self.append_index_locked(repo, existing.clone(), fresh)?
         {
-            return self.append_index_locked(repo, existing, fresh);
+            return Ok(index);
         }
         self.rebuild_full_index_locked(repo, existing)
     }
@@ -1122,6 +1125,7 @@ impl Store {
         }
         index.next_id = next_id.max(index.entries.iter().map(|e| e.id + 1).max().unwrap_or(1));
         store::write_index_in(&self.state_dir, &index)?;
+        store::write_index_context_in(&self.state_dir)?;
         Ok(index)
     }
 
@@ -1133,7 +1137,7 @@ impl Store {
         repo: &HistoryRepo,
         mut index: store::Index,
         commits: Vec<(String, String)>,
-    ) -> Result<store::Index> {
+    ) -> Result<Option<store::Index>> {
         let gix = repo.gix()?;
         let mut parsed = Vec::with_capacity(commits.len());
         let mut annotations: BTreeMap<String, Vec<Annotation>> = BTreeMap::new();
@@ -1156,12 +1160,17 @@ impl Store {
             let Some(entry) = index.entries.iter().find(|entry| &entry.commit == target) else {
                 continue;
             };
-            if let Some(mut checkpoint) = store::read_meta_cache_in(&self.state_dir, &entry.uuid)? {
-                for annotation in annotations {
-                    annotation.apply_to(&mut checkpoint);
-                }
-                caches.write_meta(&checkpoint)?;
+            // A view derived here would have to re-apply every annotation
+            // this commit already carried above the loaded view; the full
+            // rebuild applies them in ancestry order, so let it derive it.
+            let Some(mut checkpoint) = store::read_meta_cache_in(&self.state_dir, &entry.uuid)?
+            else {
+                return Ok(None);
+            };
+            for annotation in annotations {
+                annotation.apply_to(&mut checkpoint);
             }
+            caches.write_meta(&checkpoint)?;
         }
         let mut next_id = index.next_id.max(1);
         for (commit, annotation) in parsed {
@@ -1201,7 +1210,8 @@ impl Store {
                 .unwrap_or(1),
         );
         store::write_index_in(&self.state_dir, &index)?;
-        Ok(index)
+        store::write_index_context_in(&self.state_dir)?;
+        Ok(Some(index))
     }
 }
 
@@ -2779,6 +2789,183 @@ mod tests {
             incremental.iter().any(|row| row.2 == side_commit),
             "the merge's side ancestry is not omitted"
         );
+        Ok(())
+    }
+
+    /// Two encrypted save checkpoints and the index covering both.
+    #[cfg(unix)]
+    fn two_checkpoint_fixture() -> Result<(
+        tempfile::TempDir,
+        tempfile::TempDir,
+        Store,
+        TrackedSet,
+        PathBuf,
+        PathBuf,
+        store::Index,
+    )> {
+        use super::super::manifest::{Enrollment, Manifest};
+        use super::super::sync::layout::Roots;
+        use super::super::tracked::normalize;
+        use crate::files::{FileMode, FilePolicy};
+
+        const RECIPIENT: &str = "age1fuvsfq02qr5ju0nhh3rulrwracymjljlr5j49kres24ltd3fjq0s9z9d8l";
+        let state = tempfile::tempdir()?;
+        let store = Store::open_in(state.path())?;
+        let home = tempfile::Builder::new()
+            .prefix(".history-eligibility-")
+            .tempdir_in(&Roots::current().home)?;
+        let base = normalize(home.path());
+        let target = base.join("config.yml");
+        let unrelated = base.join("other.yml");
+        std::fs::write(&target, "target one\n")?;
+        std::fs::write(&unrelated, "other one\n")?;
+        let enroll = |path: &Path| -> Result<(TrackedEntry, Enrollment)> {
+            let mut policy = FilePolicy::for_mode(FileMode::Track);
+            policy.encrypt = true;
+            let entry = TrackedEntry::new(path.to_path_buf(), "track", policy);
+            let enrollment = Enrollment {
+                path: entry.tree_path(path)?,
+                autosave: true,
+                encrypt: true,
+                allow_plaintext: None,
+                variants: vec![],
+                exclude: None,
+                include: None,
+            };
+            Ok((entry, enrollment))
+        };
+        let (target_entry, target_enrollment) = enroll(&target)?;
+        let (unrelated_entry, unrelated_enrollment) = enroll(&unrelated)?;
+        let tracked = TrackedSet {
+            manifest: Manifest {
+                enrollment: vec![target_enrollment, unrelated_enrollment],
+                recipients: vec![RECIPIENT.into()],
+                ..Default::default()
+            },
+            entries: vec![target_entry, unrelated_entry],
+            ..Default::default()
+        };
+        let mut draft = Draft::new(Trigger::Save);
+        draft.explicit_paths = vec![target.clone(), unrelated.clone()];
+        let Outcome::Created(_) = store.attempt(&tracked, draft)? else {
+            panic!("no baseline checkpoint")
+        };
+        std::fs::write(&target, "target saved\n")?;
+        let mut draft = Draft::new(Trigger::Save);
+        draft.explicit_paths = vec![target.clone()];
+        let Outcome::Created(_) = store.attempt(&tracked, draft)? else {
+            panic!("no second checkpoint")
+        };
+        let index = store::load_index_in(state.path())?;
+        Ok((state, home, store, tracked, target, unrelated, index))
+    }
+
+    fn index_rows(index: &store::Index) -> Vec<(u64, String, String)> {
+        index
+            .entries
+            .iter()
+            .map(|entry| (entry.id, entry.uuid.clone(), entry.commit.clone()))
+            .collect()
+    }
+
+    /// A baseline view written under another machine context is not a
+    /// baseline: the fast path must replay, as a full rebuild would.
+    #[cfg(unix)]
+    #[test]
+    fn scoped_rollback_fast_path_requires_current_metadata_context() -> Result<()> {
+        const AGE_KEY: &str =
+            "AGE-SECRET-KEY-142E7VJ8GUWR94MXDCYQJ7ZTQZRXKQSP9PUJU8HUQJ206QN7QPV4SM5QRL8";
+        let mut key = mise_util::testing::EnvVarGuard::new();
+        key.set("MISE_AGE_KEY", AGE_KEY);
+        let (state, _home, store, tracked, target, _unrelated, index) = two_checkpoint_fixture()?;
+        let Some(repo) = store.repo() else {
+            return Ok(());
+        };
+        let last = &index.entries[1];
+        let mut sentinel =
+            store::read_meta_cache_in(state.path(), &last.uuid)?.expect("the baseline is cached");
+        sentinel.description = "stale-context view".into();
+        store::write_meta_cache_in(state.path(), &sentinel)?;
+        std::fs::remove_file(store::index_context_file_in(state.path()))?;
+
+        repo.write_annotation(
+            &last.commit,
+            &Annotation {
+                description: Some("advance".into()),
+                description_source: None,
+                labels: None,
+                updated_at: store::now_rfc3339(),
+            },
+        )?;
+        std::fs::write(&target, "target live\n")?;
+        super::super::shadow::reset_read_meta_calls();
+        let mut draft = Draft::new(Trigger::RollbackBefore);
+        draft.protective = true;
+        draft.explicit_paths = vec![target.clone()];
+        let Outcome::Created(_) = store.attempt(&tracked, draft)? else {
+            panic!("no protective checkpoint")
+        };
+        assert!(
+            super::super::shadow::read_meta_calls() > 1,
+            "an index of unknown derivation context is replayed, not trusted"
+        );
+        let view =
+            store::read_meta_cache_in(state.path(), &last.uuid)?.expect("the view is rebuilt");
+        assert_ne!(
+            view.description, "stale-context view",
+            "the rebuild replaces a view from another context"
+        );
+        let incremental = index_rows(&store::load_index_in(state.path())?);
+        let existing = store::load_index_in(state.path())?;
+        let full = index_rows(&store.rebuild_full_index_locked(repo, existing)?);
+        assert_eq!(incremental, full, "the result must equal a full rebuild");
+        Ok(())
+    }
+
+    /// An annotation targeting an indexed commit whose view is gone cannot be
+    /// applied in place without its earlier annotations: the rebuild derives
+    /// it and applies every annotation in ancestry order.
+    #[cfg(unix)]
+    #[test]
+    fn scoped_rollback_fast_path_derives_missing_annotated_metadata() -> Result<()> {
+        const AGE_KEY: &str =
+            "AGE-SECRET-KEY-142E7VJ8GUWR94MXDCYQJ7ZTQZRXKQSP9PUJU8HUQJ206QN7QPV4SM5QRL8";
+        let mut key = mise_util::testing::EnvVarGuard::new();
+        key.set("MISE_AGE_KEY", AGE_KEY);
+        let (state, _home, store, tracked, target, _unrelated, index) = two_checkpoint_fixture()?;
+        let Some(repo) = store.repo() else {
+            return Ok(());
+        };
+        let first = &index.entries[0];
+        std::fs::remove_file(store::meta_cache_path_in(state.path(), &first.uuid))?;
+        repo.write_annotation(
+            &first.commit,
+            &Annotation {
+                description: Some("side note".into()),
+                description_source: None,
+                labels: None,
+                updated_at: store::now_rfc3339(),
+            },
+        )?;
+        std::fs::write(&target, "target live\n")?;
+        super::super::shadow::reset_read_meta_calls();
+        let mut draft = Draft::new(Trigger::RollbackBefore);
+        draft.protective = true;
+        draft.explicit_paths = vec![target.clone()];
+        let Outcome::Created(_) = store.attempt(&tracked, draft)? else {
+            panic!("no protective checkpoint")
+        };
+        assert!(
+            super::super::shadow::read_meta_calls() > 1,
+            "a missing annotated view is derived by the rebuild"
+        );
+        let view =
+            store::read_meta_cache_in(state.path(), &first.uuid)?.expect("the view is derived");
+        assert_eq!(view.description, "side note");
+        let incremental = index_rows(&store::load_index_in(state.path())?);
+        let existing = store::load_index_in(state.path())?;
+        let full = index_rows(&store.rebuild_full_index_locked(repo, existing)?);
+        assert_eq!(incremental, full, "the result must equal a full rebuild");
         Ok(())
     }
 }
