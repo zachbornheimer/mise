@@ -209,6 +209,18 @@ run = [
 ["test:shuffle"]
 description = 'Run tests with shuffling enabled'
 run = 'cargo +nightly test --all-features -- -Z unstable-options --shuffle'
+# Replay retention: rollback and undo read only the checkpoint records they
+# actually replay, so a history of thousands of large checkpoints does not have
+# to be resident to restore one path. Filtered to the owning crate's replay
+# module; `--features vendored-lua` is what the root crate's default features
+# would otherwise supply for the Lua vfox embeds.
+["test:history:replay-retention"]
+description = 'Prove rollback and undo read only the checkpoint records they replay'
+run = "cargo test -p mise-system --features vendored-lua --lib -- history::replay::retention"
+
+["test:history:replay"]
+description = 'Run the selective rollback and undo tests'
+run = "cargo test -p mise-system --features vendored-lua --lib -- history::replay"
 
 [install-dev]
 description = 'Install the current project in debug mode'
