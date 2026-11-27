@@ -223,7 +223,7 @@ description = "a cold rebuild derives each distinct manifest once, not once per 
 run = "cargo test --all-features --workspace --lib -- history::checkpoint::tests::cold_rebuild_resolves_each_manifest_once"
 env = { CARGO_TERM_COLOR = "always", "RUST_TEST_THREADS" = "1" }
 
-["test:history:scoped-rollback"]
+["test:history:cold-metadata-equivalence"]
 description = "a cold rebuild records exactly what a single commit read does"
 run = "cargo test --all-features --workspace --lib -- history::checkpoint::tests::cold_rebuild_matches_a_single_commit_read"
 env = { CARGO_TERM_COLOR = "always", "RUST_TEST_THREADS" = "1" }
