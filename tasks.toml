@@ -196,6 +196,37 @@ description = "run unit tests"
 run = "cargo test --all-features --workspace"
 env = { CARGO_TERM_COLOR = "always", "RUST_TEST_THREADS" = "1" }
 
+# `cargo test <filter>` exits 0 when the filter matches nothing, so each of
+# these tasks asserts the matching test count first: a renamed regression must
+# fail its task rather than pass it silently.
+["test:history:retention"]
+description = "a full index rebuild holds one checkpoint payload at a time"
+run = """
+set -eu
+filter='history::checkpoint::tests::rebuild_index_holds_one_checkpoint_payload_at_a_time'
+count=$(cargo test --all-features -p mise-system --lib -- --list 2>/dev/null | grep -c "$filter" || true)
+if [ "$count" -ne 1 ]; then
+  echo "expected 1 test matching $filter, found $count" >&2
+  exit 1
+fi
+cargo test --all-features -p mise-system --lib -- "$filter"
+"""
+env = { CARGO_TERM_COLOR = "always", "RUST_TEST_THREADS" = "1" }
+
+["test:history:rebuild"]
+description = "a full index rebuild records every checkpoint row, id, and annotation"
+run = """
+set -eu
+filter='history::checkpoint::tests::rebuild_index_records_every_checkpoint_row'
+count=$(cargo test --all-features -p mise-system --lib -- --list 2>/dev/null | grep -c "$filter" || true)
+if [ "$count" -ne 1 ]; then
+  echo "expected 1 test matching $filter, found $count" >&2
+  exit 1
+fi
+cargo test --all-features -p mise-system --lib -- "$filter"
+"""
+env = { CARGO_TERM_COLOR = "always", "RUST_TEST_THREADS" = "1" }
+
 ["test:unit-ci"]
 description = "run unit tests with CI time limits"
 # NEXTEST_PROFILE lets CI pick `ci-shared` on shared runners, where the strict
