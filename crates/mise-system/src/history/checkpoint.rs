@@ -1049,6 +1049,9 @@ impl Store {
         }
         let gix = repo.gix()?;
         let mut caches = store::CacheBatch::new(&self.state_dir);
+        // one resolution per distinct manifest: a rebuild visits thousands of
+        // checkpoints and a history holds a handful of manifests
+        let mut manifests = shadow::ManifestCache::default();
         for (commit, annotation) in commits {
             // Annotation commits remain in Git ancestry, but are not new file
             // checkpoints and must not move `latest` in the history browser.
@@ -1058,7 +1061,7 @@ impl Store {
             let mut checkpoint = match store::read_commit_meta_cache_in(&self.state_dir, &commit)? {
                 Some(checkpoint) => checkpoint,
                 None => {
-                    let checkpoint = HistoryRepo::read_meta_in(&gix, &commit)?;
+                    let checkpoint = HistoryRepo::read_meta_reusing(&gix, &mut manifests, &commit)?;
                     caches.write_commit_meta(&commit, &checkpoint)?;
                     checkpoint
                 }
@@ -1841,6 +1844,207 @@ mod tests {
             store.list()?.last().unwrap().checkpoint.description,
             "checkpoint 7"
         );
+        Ok(())
+    }
+
+    /// The manifest a fixture history saves: one enrollment with the
+    /// non-default permissions given.
+    fn fixture_manifest(permissions: &[(&str, u32)]) -> super::super::manifest::Manifest {
+        super::super::manifest::Manifest {
+            format: 1,
+            enrollment: vec![super::super::manifest::Enrollment {
+                path: "home/.guard".into(),
+                autosave: true,
+                encrypt: false,
+                allow_plaintext: None,
+                variants: vec![],
+                exclude: None,
+                include: None,
+            }],
+            exclude: vec![],
+            recipients: vec![],
+            permissions: permissions
+                .iter()
+                .map(|(path, bits)| ((*path).to_string(), *bits))
+                .collect(),
+        }
+    }
+
+    /// A snapshot tree holding `manifest` and one saved file under the
+    /// enrolled directory.
+    fn fixture_tree(
+        repo: &HistoryRepo,
+        manifest: &super::super::manifest::Manifest,
+        file: &str,
+    ) -> Result<String> {
+        let tree = manifest.write(repo, &repo.empty_object("tree")?)?;
+        let blob = repo.hash_blob(file.as_bytes())?;
+        repo.compose(
+            &tree,
+            &[Overlay {
+                path: "home/.guard/guard.conf".into(),
+                object: Some(("100644".into(), blob)),
+            }],
+        )
+    }
+
+    /// Writes one ordinary checkpoint per `(tree, description)`, each the
+    /// next child of the last, and lists the commits oldest first.
+    fn write_history(repo: &HistoryRepo, trees: &[(String, String)]) -> Result<Vec<String>> {
+        let mut commits = vec![];
+        for (index, (tree, description)) in trees.iter().enumerate() {
+            let mut checkpoint = test_checkpoint(&format!("fixture-{index}"), Some(tree));
+            checkpoint.description = description.clone();
+            checkpoint.summary = description.clone();
+            commits.push(repo.write_checkpoint(Some(tree), &checkpoint)?);
+        }
+        Ok(commits)
+    }
+
+    /// **A cold context derives each distinct manifest once, not once per
+    /// checkpoint.**
+    ///
+    /// The guest this was measured on held 11,340 checkpoints that shared 182
+    /// manifests. Rebuilding from nothing re-ran the enrollment ownership
+    /// search for each of 1,462 saved permissions against 124 enrollments —
+    /// 329 of 1,449 samples of a rollback that never finished — once for every
+    /// commit in the history. That derivation is a fact about the manifest, so
+    /// a walk does it once for each one.
+    #[test]
+    fn cold_rebuild_resolves_each_manifest_once() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let store = Store::open_in(temp.path())?;
+        let Some(repo) = store.repo() else {
+            return Ok(());
+        };
+        let first = fixture_manifest(&[("home/.guard", 0o700), ("home/.guard/nested", 0o750)]);
+        let mut moved = first.clone();
+        moved.permissions.insert("home/.guard".into(), 0o711);
+        let trees = vec![
+            (fixture_tree(&repo, &first, "one\n")?, "first".to_string()),
+            (fixture_tree(&repo, &first, "two\n")?, "carried".to_string()),
+            (
+                fixture_tree(&repo, &first, "three\n")?,
+                "carried".to_string(),
+            ),
+            // the same file, a moved permission: the checkpoint changes the
+            // mode and nothing else
+            (
+                fixture_tree(&repo, &moved, "three\n")?,
+                "permissions moved".to_string(),
+            ),
+            (
+                fixture_tree(&repo, &moved, "five\n")?,
+                "carried".to_string(),
+            ),
+        ];
+        write_history(&repo, &trees)?;
+
+        crate::history::tracked::reset_ownership_searches();
+        shadow::reset_manifest_resolutions();
+        shadow::reset_read_meta_calls();
+        let index = store.rebuild_index()?;
+
+        // two manifests across five checkpoints
+        assert_eq!(index.entries.len(), 5);
+        assert_eq!(shadow::read_meta_calls(), 5);
+        assert_eq!(
+            shadow::manifest_resolutions(),
+            2,
+            "a checkpoint after the first re-derived its manifest's ownership"
+        );
+        // the search is bounded by the manifests, never by the checkpoints:
+        // two manifests of two permissions each is at most four searches
+        assert!(
+            crate::history::tracked::ownership_searches() <= 4,
+            "the cold rebuild searched entry ownership {} times for two \
+             manifests of two permissions",
+            crate::history::tracked::ownership_searches()
+        );
+
+        // and the records it wrote are the ones the manifest governs
+        let entries = store.list()?;
+        assert_eq!(entries.len(), 5);
+        assert_eq!(
+            entries[0].checkpoint.tree.modes,
+            BTreeMap::from([
+                ("~/.guard".to_string(), 0o700u32),
+                ("~/.guard/nested".to_string(), 0o750u32),
+            ]),
+            "a checkpoint did not record the modes its manifest governs here"
+        );
+        assert_eq!(
+            entries[3].checkpoint.tree.modes.get("~/.guard"),
+            Some(&0o711),
+            "the checkpoint after the permission change kept the old mode"
+        );
+        // the mode change is what that checkpoint changed, so a path-scoped
+        // rollback can find the checkpoint that moved it
+        assert!(
+            entries[3]
+                .checkpoint
+                .changes
+                .modified
+                .contains(&"~/.guard".to_string()),
+            "the moved permission is not in the checkpoint's changes: {:?}",
+            entries[3].checkpoint.changes.modified
+        );
+        Ok(())
+    }
+
+    /// **A cold rebuild records exactly what reading the commit by itself
+    /// does.** Sharing one manifest resolution across a walk is only sound if
+    /// every checkpoint still owns its own record, so each is compared against
+    /// an independent read.
+    #[test]
+    fn cold_rebuild_matches_a_single_commit_read() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let store = Store::open_in(temp.path())?;
+        let Some(repo) = store.repo() else {
+            return Ok(());
+        };
+        let first = fixture_manifest(&[("home/.guard", 0o700)]);
+        let mut nested_added = first.clone();
+        nested_added
+            .permissions
+            .insert("home/.guard/nested".into(), 0o750);
+        let mut guard_dropped = nested_added.clone();
+        guard_dropped.permissions.remove("home/.guard");
+        let mut trees = vec![
+            (fixture_tree(&repo, &first, "a\n")?, "first".to_string()),
+            (fixture_tree(&repo, &first, "b\n")?, "carried".to_string()),
+            (
+                fixture_tree(&repo, &nested_added, "c\n")?,
+                "nested added".to_string(),
+            ),
+            (String::new(), "carried".to_string()),
+            (
+                fixture_tree(&repo, &guard_dropped, "e\n")?,
+                "guard dropped".to_string(),
+            ),
+        ];
+        // the fourth checkpoint carries the third one's tree unchanged
+        trees[3].0 = trees[2].0.clone();
+        let commits = write_history(&repo, &trees)?;
+
+        shadow::reset_manifest_resolutions();
+        store.rebuild_index()?;
+        let rebuild_resolutions = shadow::manifest_resolutions();
+        let entries = store.list()?;
+        assert_eq!(entries.len(), commits.len());
+
+        for (entry, commit) in entries.iter().zip(&commits) {
+            // the whole record, not a chosen field: a shared manifest
+            // resolution must not change anything a checkpoint says
+            assert_eq!(
+                serde_json::to_value(&entry.checkpoint)?,
+                serde_json::to_value(&repo.read_meta(commit)?)?,
+                "checkpoint {} differs from reading its commit by itself",
+                entry.id
+            );
+        }
+        // three distinct manifests across five checkpoints
+        assert_eq!(rebuild_resolutions, 3);
         Ok(())
     }
 
