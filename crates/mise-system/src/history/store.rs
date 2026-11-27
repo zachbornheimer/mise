@@ -1278,12 +1278,28 @@ pub(crate) fn list_in(state_dir: &Path) -> Result<Vec<Entry>> {
 /// The [`Store`] type belongs to [`super::checkpoint`]; these reads live here
 /// because they are the same on-disk read [`list_in`] performs, one index
 /// line at a time, and the index is owned by this module.
+/// Whether one index line's record is on disk.
+///
+/// This is the visibility a listing has, answered without parsing the record:
+/// [`list_in`] drops a checkpoint whose cached record is missing, and a
+/// selection must count the same checkpoints, or `latest` would name one no
+/// command can show. A record that disappears between this check and the read
+/// is still a refusal, never a silent substitute.
+fn record_exists_in(state_dir: &Path, line: &IndexEntry) -> bool {
+    meta_cache_path_in(state_dir, &line.uuid).exists()
+}
+
 impl Store {
-    /// The index lines, oldest first: what selection needs before a single
-    /// checkpoint record is read. A line names its checkpoint and costs none
-    /// of its payload.
+    /// The index lines of the checkpoints a command can show, oldest first:
+    /// what selection needs before a single checkpoint record is read. A line
+    /// names its checkpoint and costs none of its payload.
     pub(crate) fn handles(&self) -> Result<Vec<IndexEntry>> {
-        Ok(load_index_in(self.state_dir())?.entries)
+        let state_dir = self.state_dir();
+        Ok(load_index_in(state_dir)?
+            .entries
+            .into_iter()
+            .filter(|line| record_exists_in(state_dir, line))
+            .collect())
     }
 
     /// The record one index line names, reading only that record.
@@ -1315,8 +1331,12 @@ impl Store {
 ///
 /// **The one owner of the reference syntax.** A materialized record and an
 /// index line are asked the same question here, so a selection that reads
-/// no records accepts exactly what a listing accepts.
-pub(crate) fn resolve_ref_parts(spec: &str, parts: &[(u64, &str)]) -> Result<u64> {
+/// no records accepts exactly what a listing accepts. It takes the pairs as an
+/// iterator, so answering a reference costs no copy of the list behind it.
+pub(crate) fn resolve_ref_parts<'a>(
+    spec: &str,
+    parts: impl DoubleEndedIterator<Item = (u64, &'a str)> + Clone,
+) -> Result<u64> {
     if let Some(rest) = spec.strip_prefix("latest") {
         let back: usize = match rest {
             "" => 0,
@@ -1326,14 +1346,14 @@ pub(crate) fn resolve_ref_parts(spec: &str, parts: &[(u64, &str)]) -> Result<u64
                 .ok_or_else(|| eyre!("invalid checkpoint reference {spec:?}"))?,
         };
         return parts
-            .iter()
+            .clone()
             .rev()
             .nth(back)
-            .map(|(id, _)| *id)
+            .map(|(id, _)| id)
             .ok_or_else(|| {
                 eyre!(
                     "no history checkpoint {spec} (only {} recorded)",
-                    parts.len()
+                    parts.count()
                 )
             });
     }
@@ -1344,9 +1364,9 @@ pub(crate) fn resolve_ref_parts(spec: &str, parts: &[(u64, &str)]) -> Result<u64
             eyre!("invalid checkpoint ID {spec:?}; use commit:<sha> for a numeric commit hash")
         })?;
         return parts
-            .iter()
+            .clone()
             .find(|(part, _)| *part == id)
-            .map(|(id, _)| *id)
+            .map(|(id, _)| id)
             .ok_or_else(|| eyre!("no history checkpoint matches {spec:?}"));
     } else {
         spec
@@ -1354,24 +1374,25 @@ pub(crate) fn resolve_ref_parts(spec: &str, parts: &[(u64, &str)]) -> Result<u64
     if prefix.is_empty() {
         bail!("invalid checkpoint reference {spec:?}");
     }
-    let matches: Vec<&(u64, &str)> = parts
-        .iter()
-        .filter(|(_, uuid)| uuid.starts_with(prefix))
-        .collect();
-    match matches.as_slice() {
-        [one] => Ok(one.0),
-        [] => bail!("no history checkpoint matches {spec:?}"),
-        _ => bail!("{spec:?} matches more than one checkpoint; use a longer prefix"),
+    // a uuid prefix names a checkpoint only when it names exactly one
+    let mut matches = parts.filter(|(_, uuid)| uuid.starts_with(prefix));
+    match (matches.next(), matches.next()) {
+        (Some((id, _)), None) => Ok(id),
+        (Some(_), Some(_)) => {
+            bail!("{spec:?} matches more than one checkpoint; use a longer prefix")
+        }
+        (None, _) => bail!("no history checkpoint matches {spec:?}"),
     }
 }
 
 /// [`resolve_ref_parts`] over materialized records (oldest first).
 pub(crate) fn resolve_ref(spec: &str, entries: &[Entry]) -> Result<u64> {
-    let parts: Vec<(u64, &str)> = entries
-        .iter()
-        .map(|entry| (entry.id, entry.checkpoint.uuid.as_str()))
-        .collect();
-    resolve_ref_parts(spec, &parts)
+    resolve_ref_parts(
+        spec,
+        entries
+            .iter()
+            .map(|entry| (entry.id, entry.checkpoint.uuid.as_str())),
+    )
 }
 
 pub fn now_rfc3339() -> String {

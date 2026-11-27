@@ -1813,23 +1813,30 @@ fn resolve_target(
     spec: &str,
     path: Option<&str>,
 ) -> Result<Entry> {
-    let mut selected: Vec<&IndexEntry> = handles.iter().collect();
-    if let (Some(path), true) = (path, spec.starts_with("latest")) {
-        selected.clear();
-        for handle in handles {
-            let Some(entry) = store.record(handle)? else {
-                continue;
-            };
-            if entry.checkpoint.changes.touches(path) {
-                selected.push(handle);
+    // the checkpoints a reference may count, in index order. `latest[~N]`
+    // with a path scope counts only the checkpoints that changed the path, the
+    // one selection that must read change lists; every other spelling is
+    // answered from the index alone.
+    let id = match (path, spec.starts_with("latest")) {
+        (Some(path), true) => {
+            let mut touching: Vec<(u64, &str)> = vec![];
+            for handle in handles {
+                let Some(entry) = store.record(handle)? else {
+                    continue;
+                };
+                if entry.checkpoint.changes.touches(path) {
+                    touching.push((handle.id, handle.uuid.as_str()));
+                }
             }
+            super::store::resolve_ref_parts(spec, touching.iter().copied())?
         }
-    }
-    let parts: Vec<(u64, &str)> = selected
-        .iter()
-        .map(|handle| (handle.id, handle.uuid.as_str()))
-        .collect();
-    let id = super::store::resolve_ref_parts(spec, &parts)?;
+        _ => super::store::resolve_ref_parts(
+            spec,
+            handles
+                .iter()
+                .map(|handle| (handle.id, handle.uuid.as_str())),
+        )?,
+    };
     handles
         .iter()
         .find(|handle| handle.id == id)
@@ -2783,6 +2790,42 @@ mod retention {
             next.checkpoint.operation.as_ref().unwrap().status,
             OperationStatus::Failed
         );
+        Ok(())
+    }
+
+    /// `latest` names the newest checkpoint a listing can show. A checkpoint
+    /// whose cached record is gone is not one of them: an unscoped reference
+    /// still names the one before it, while naming the unreadable checkpoint
+    /// itself fails closed rather than substituting another.
+    #[test]
+    fn latest_skips_a_checkpoint_no_listing_can_show() -> Result<()> {
+        let state = tempfile::tempdir()?;
+        let store = Store::open_in(state.path())?;
+        let lines: Vec<IndexEntry> = (1..=3)
+            .map(|id| seed(&store, id, changes(&["~/.zshrc"]), None))
+            .collect::<Result<_>>()?;
+        store::write_index_in(
+            store.state_dir(),
+            &Index {
+                next_id: 4,
+                entries: lines.clone(),
+            },
+        )?;
+        // the index still names it; its derived record is gone
+        std::fs::remove_file(store::meta_cache_path_in(state.path(), &lines[2].uuid))?;
+        let handles = store.handles()?;
+        assert_eq!(
+            handles.len(),
+            2,
+            "a checkpoint no listing can show is not counted"
+        );
+        assert_eq!(resolve_target(&store, &handles, "latest", None)?.id, 2);
+        assert_eq!(resolve_target(&store, &handles, "latest~1", None)?.id, 1);
+        assert!(
+            resolve_target(&store, &handles, "3", None).is_err(),
+            "naming the unreadable checkpoint directly fails closed"
+        );
+        assert!(resolve_target(&store, &handles, "latest~2", None).is_err());
         Ok(())
     }
 }
