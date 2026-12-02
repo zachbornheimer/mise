@@ -920,8 +920,17 @@ impl Store {
         reserved_id: Option<u64>,
         messages: &[String],
         speak: bool,
+        recovery_only: bool,
     ) -> Result<Box<Entry>> {
-        self.commit_record_folding_locked(checkpoint, index, reserved_id, messages, speak, None)
+        self.commit_record_folding_locked(
+            checkpoint,
+            index,
+            reserved_id,
+            messages,
+            speak,
+            None,
+            recovery_only,
+        )
     }
 
     /// The newest checkpoint, when this autosave may replace it: an autosave
