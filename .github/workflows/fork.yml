@@ -25,11 +25,12 @@ permissions:
 
 jobs:
   release:
-    uses: zysys/github-workflows/.github/workflows/fork.yml@d20befec3210bbca387dd98f43f71cce48b75f16 # d20befec3210bbca387dd98f43f71cce48b75f16
+    uses: zysys/github-workflows/.github/workflows/fork.yml@34f146c8e660c43b520178f2a46891590bf1ab4b # 34f146c8e660c43b520178f2a46891590bf1ab4b
     permissions:
       contents: write
+    secrets: inherit
     with:
-      scripts_ref: d20befec3210bbca387dd98f43f71cce48b75f16
+      scripts_ref: 34f146c8e660c43b520178f2a46891590bf1ab4b
       mirror: main
       binary: mise
       check: 'cargo check --locked --bin mise'
