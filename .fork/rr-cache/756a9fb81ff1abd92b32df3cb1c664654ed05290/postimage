@@ -351,6 +351,7 @@ pub async fn load_all_identities() -> LoadedIdentities {
 #[derive(Clone, PartialEq, Eq)]
 struct IdentitySource {
     age_key: Option<String>,
+    plugin_path: Option<std::ffi::OsString>,
     files: Vec<KeyFile>,
     ssh_files: Vec<KeyFile>,
     interactive: bool,
@@ -399,6 +400,7 @@ impl IdentitySource {
     async fn current(interactive: bool) -> Self {
         Self {
             age_key: env::var("MISE_AGE_KEY").ok().filter(|key| !key.is_empty()),
+            plugin_path: std::env::var_os("PATH"),
             files: get_all_identity_files()
                 .await
                 .into_iter()
@@ -824,6 +826,7 @@ mod tests {
     fn source_of(path: &std::path::Path) -> IdentitySource {
         IdentitySource {
             age_key: None,
+            plugin_path: None,
             files: vec![KeyFile::of(path.to_path_buf())],
             ssh_files: vec![],
             interactive: false,
