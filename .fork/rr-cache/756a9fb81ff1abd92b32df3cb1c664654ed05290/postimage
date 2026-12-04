@@ -342,6 +342,9 @@ pub async fn ssh_public_key_for_private(path: &Path) -> Result<String> {
 /// is started here: a plugin runs only when a header has a stanza that no
 /// native identity reads, so loading costs no Touch ID or PIN prompt.
 pub async fn load_all_identities() -> LoadedIdentities {
+    // Callers of this public loader need their own identities, plugin
+    // identities included. The shared load stays with decryption; this copy is
+    // the contract those callers already had, not a copy made once per file.
     load_identities(true).await
 }
 
