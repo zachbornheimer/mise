@@ -17,6 +17,7 @@ mod files;
 pub(crate) mod history;
 mod history_status;
 mod notify;
+mod operation;
 mod origin;
 mod paths;
 mod pull;
@@ -124,6 +125,7 @@ enum Commands {
     History(history::DotfilesHistory),
     Include(exclude::DotfilesInclude),
     Notify(notify::DotfilesNotify),
+    Operation(operation::DotfilesOperation),
     Origin(origin::DotfilesOrigin),
     Paths(paths::DotfilesPaths),
     Pull(pull::DotfilesPull),
