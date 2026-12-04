@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# A leftover operation.json whose recorded owner is gone is cleared by the
+# next command instead of blocking it, after the record is saved under
+# history/rescued/. It returns at once (the lock is free); the bound only
+# matters when a dead owner's lock has not yet been released.
+
+require_cmd git
+export MISE_EXPERIMENTAL=0
+
+state="$HOME/.local/state/mise/history"
+mkdir -p "$state"
+# above Linux's pid_max and macOS's maximum pid: no process can own this
+cat >"$state/operation.json" <<'EOF'
+{"uuid":"01a23e19-0000-7000-8000-000000000000","kind":"bootstrap","started_at":"2026-01-01T00:00:00Z","command":"dot apply --yes","pid":4194304,"process_start":"linux:0"}
+EOF
+
+start=$SECONDS
+assert_succeed "mise dot status"
+((SECONDS - start < 30)) || {
+  echo "a stale operation record blocked status for $((SECONDS - start))s" >&2
+  exit 1
+}
+test ! -f "$state/operation.json" || {
+  echo "operation.json was not cleared" >&2
+  exit 1
+}
+test -n "$(find "$state/rescued" -name '*operation.json' -print -quit)" || {
+  echo "the cleared record was not saved under rescued/" >&2
+  exit 1
+}
