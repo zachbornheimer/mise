@@ -4,6 +4,7 @@
 //! waiter uses that identity to tell a live owner from a crashed one, and to
 //! recognize its own process tree: waiting on itself can never end.
 
+#[cfg(not(target_os = "linux"))]
 use std::process::Command;
 
 use crate::history::store::OperationMarker;
