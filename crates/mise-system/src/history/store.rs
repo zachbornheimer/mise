@@ -1198,7 +1198,21 @@ pub(crate) fn remove_pending_in(state_dir: &Path, uuid: &str) {
 
 /// The marker of an operation in progress, next to the lock that owns it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+/// The marker of an operation in progress, next to the lock that owns it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OperationMarker {
+    pub uuid: String,
+    pub kind: OperationKind,
+    pub started_at: String,
+    pub command: String,
+    /// The process that holds the lock. Absent in records written before
+    /// markers carried an owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    /// The owner's start time, so a recycled pid does not read as the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_start: Option<String>,
+}
     pub uuid: String,
     pub kind: OperationKind,
     pub started_at: String,
@@ -1222,6 +1236,51 @@ pub fn read_marker_in(state_dir: &Path) -> Result<Option<OperationMarker>> {
 
 pub(crate) fn remove_marker_in(state_dir: &Path) {
     let _ = std::fs::remove_file(operation_marker_in(state_dir));
+pub(crate) fn remove_marker_in(state_dir: &Path) {
+    let _ = std::fs::remove_file(operation_marker_in(state_dir));
+}
+
+/// Moves the operation marker aside under `history/rescued/` before a
+/// waiter clears it. Returns the saved path, or `None` when no marker was
+/// recorded.
+pub fn rescue_operation_marker_in(state_dir: &Path) -> Result<Option<PathBuf>> {
+    let path = operation_marker_in(state_dir);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let uuid = read_marker_in(state_dir)
+        .ok()
+        .flatten()
+        .map(|marker| marker.uuid)
+        .unwrap_or_default();
+    // the uuid is whatever the record holds: keep it from naming a file
+    // outside the rescued directory
+    let safe: String = uuid
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(64)
+        .collect();
+    let name = if safe.is_empty() {
+        format!(
+            "operation-{}.json",
+            chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ")
+        )
+    } else {
+        format!("{safe}-operation.json")
+    };
+    let dir = rescued_dir_in(state_dir);
+    create_private_dir(&dir)?;
+    let dest = dir.join(name);
+    std::fs::rename(&path, &dest)
+        .wrap_err_with(|| format!("rescuing {}", display_path(&path)))?;
+    Ok(Some(dest))
+}
+
+/// Records a stale operation was moved aside, for the recovery command and
+/// for a reader looking for what a waiter cleared.
+pub(crate) fn rescued_dir_in(state_dir: &Path) -> PathBuf {
+    store_dir_in(state_dir).join("rescued")
+}
 }
 
 /// Loads every indexed checkpoint, oldest first.

@@ -39,7 +39,10 @@ struct Writer {
     store: Store,
     tracked: TrackedSet,
     /// Held for the operation's lifetime.
-    _lock: fslock::LockFile,
+    /// Held for the operation's lifetime. Absent when our own process tree
+    /// already holds it: that run continues without a journal instead of
+    /// waiting on itself.
+    _lock: Option<fslock::LockFile>,
     before: Option<(u64, String)>,
     /// Branch observed under the operation lock, before our own boundary.
     starting_head: Option<String>,
@@ -596,7 +599,14 @@ impl Writer {
                 uuid: uuid.clone(),
                 kind,
                 started_at: store::now_rfc3339(),
+            &OperationMarker {
+                uuid: uuid.clone(),
+                kind,
+                started_at: store::now_rfc3339(),
                 command: command.clone(),
+                pid: Some(std::process::id()),
+                process_start: super::owner::current_start(),
+            },
             },
         )?;
         let operation = Operation {
@@ -654,7 +664,7 @@ impl Writer {
         let mut writer = Self {
             store,
             tracked,
-            _lock: lock,
+            _lock: lock.into_file(),
             before: None,
             starting_head,
             pending,
@@ -974,15 +984,41 @@ fn take_operation_lock_with_wait(
     store: &Store,
     tracked: &TrackedSet,
     wait: std::time::Duration,
-) -> Result<fslock::LockFile> {
+) -> Result<OperationLock> {
     let lock = acquire_operation_lock(store, wait)?;
-    recover_stale(store, tracked)?;
+    // Only a held lock proves no operation is live: closing a pending record
+    // while our own process tree owns it would race its owner.
+    if lock.is_held() {
+        recover_stale(store, tracked)?;
+    }
     Ok(lock)
+}
+
+/// The operation lock, or a run that proceeds without it because its own
+/// process tree already holds it.
+pub enum OperationLock {
+    Held(fslock::LockFile),
+    /// A process this one descends from holds the lock and is blocked on
+    /// this run: waiting can never end, so proceed without a journal.
+    SelfTree,
+}
+
+impl OperationLock {
+    fn is_held(&self) -> bool {
+        matches!(self, Self::Held(_))
+    }
+
+    fn into_file(self) -> Option<fslock::LockFile> {
+        match self {
+            Self::Held(lock) => Some(lock),
+            Self::SelfTree => None,
+        }
+    }
 }
 
 /// Recovery must be able to acquire the operation lock without first retrying
 /// the very transaction whose concurrent edits require an explicit decision.
-pub fn recovery_lock(store: &Store) -> Result<fslock::LockFile> {
+pub fn recovery_lock(store: &Store) -> Result<OperationLock> {
     acquire_operation_lock(store, std::time::Duration::ZERO)
 }
 
@@ -995,16 +1031,19 @@ impl std::fmt::Display for OperationLockBusy {
         match &self.0 {
             Some(marker) => write!(
                 f,
-                "another history operation is running: {} since {} ({})",
+                "another history operation is running: {} ({}){}{}; if its owner is gone, run `mise dot operation --clear`",
                 marker.kind.as_str(),
-                marker.started_at,
-                marker.command
+                marker.command,
+                marker
+                    .pid
+                    .map(|pid| format!(", pid {pid}"))
+                    .unwrap_or_default(),
+                describe_age(&marker.started_at)
             ),
             None => f.write_str("another history operation is running"),
         }
     }
 }
-
 impl std::error::Error for OperationLockBusy {}
 
 /// The operation lock, held without recording anything. For a step that must
@@ -1029,21 +1068,64 @@ pub async fn hold_operation_lock() -> Result<OperationLockGuard> {
         acquire_operation_lock(&store, wait)
     })
     .await??;
-    Ok(OperationLockGuard { _lock: Some(lock) })
+    Ok(OperationLockGuard {
+        _lock: lock.into_file(),
+    })
 }
 
-fn acquire_operation_lock(store: &Store, wait: std::time::Duration) -> Result<fslock::LockFile> {
+fn acquire_operation_lock(
+    store: &Store,
+    wait: std::time::Duration,
+) -> Result<OperationLock> {
     let state_dir = store.state_dir();
     let path = store::operation_lock_in(state_dir);
     // a running operation (the watcher applying incoming changes, say) is
     // usually over in moments: wait for it a bounded while before failing
     let deadline = std::time::Instant::now() + wait;
     let mut announced = false;
-    let lock = loop {
+    loop {
         if let Some(lock) = LockFile::at(&path).try_lock()? {
-            break lock;
+            // The lock is ours, so any marker beside it belongs to no live
+            // operation: preserve it and start clean.
+            if let Some(saved) = store::rescue_operation_marker_in(state_dir)? {
+                warn!(
+                    "history: cleared a stale operation record (saved {})",
+                    mise_util::file::display_path(&saved)
+                );
+            }
+            return Ok(OperationLock::Held(lock));
         }
         let marker = store::read_marker_in(state_dir)?;
+        if let Some(marker) = &marker {
+            match super::owner::classify(marker) {
+                super::owner::Owner::Dead => {
+                    if let Some(saved) = store::rescue_operation_marker_in(state_dir)? {
+                        warn!(
+                            "history: cleared the record of a finished operation (saved {})",
+                            mise_util::file::display_path(&saved)
+                        );
+                    }
+                    // the kernel releases a dead owner's lock: re-check now
+                    continue;
+                }
+                super::owner::Owner::SelfTree => {
+                    // Our own process tree holds it and is blocked on this
+                    // run: waiting can never end. Proceed without a journal
+                    // (as a lazy operation does when the lock is busy).
+                    if let Some(saved) = store::rescue_operation_marker_in(state_dir)? {
+                        warn!(
+                            "history: cleared the operation record this process tree held (saved {})",
+                            mise_util::file::display_path(&saved)
+                        );
+                    }
+                    warn!(
+                        "history: this process tree already holds the operation lock; continuing without an operation record"
+                    );
+                    return Ok(OperationLock::SelfTree);
+                }
+                super::owner::Owner::Live => {}
+            }
+        }
         if std::time::Instant::now() >= deadline {
             return Err(OperationLockBusy(marker).into());
         }
@@ -1052,20 +1134,46 @@ fn acquire_operation_lock(store: &Store, wait: std::time::Duration) -> Result<fs
             info!(
                 "history: waiting for another history operation to finish{}",
                 marker
-                    .map(|marker| format!(": {} ({})", marker.kind.as_str(), marker.command))
+                    .map(|marker| format!(
+                        ": {} ({}){}{}",
+                        marker.kind.as_str(),
+                        marker.command,
+                        marker
+                            .pid
+                            .map(|pid| format!(", pid {pid}"))
+                            .unwrap_or_default(),
+                        describe_age(&marker.started_at)
+                    ))
                     .unwrap_or_default()
             );
         }
         std::thread::sleep(OPERATION_LOCK_POLL);
+    }
+}
+
+/// `, started 12m ago`, for a message naming a holder. An unreadable start
+/// time is left out rather than guessed.
+fn describe_age(started_at: &str) -> String {
+    let Ok(started) = chrono::DateTime::parse_from_rfc3339(started_at) else {
+        return String::new();
     };
-    Ok(lock)
+    let seconds = (chrono::Utc::now() - started.with_timezone(&chrono::Utc))
+        .num_seconds()
+        .max(0);
+    let age = match seconds {
+        0..=59 => format!("{seconds}s"),
+        60..=3599 => format!("{}m", seconds / 60),
+        3600..=86_399 => format!("{}h{}m", seconds / 3600, (seconds % 3600) / 60),
+        _ => format!("{}d", seconds / 86_400),
+    };
+    format!(", started {age} ago")
 }
 
 /// How long an operation waits for a running one (`history.lock_wait`), and
 /// how often it looks. An unreadable value falls back to the default rather
 /// than failing a command that only wanted to save.
 fn operation_lock_wait() -> std::time::Duration {
-    const DEFAULT: std::time::Duration = std::time::Duration::from_secs(30);
+    const DEFAULT: std::time::Duration = std::time::Duration::from_secs(120);
     match parse_lock_wait(&Settings::get().history.lock_wait) {
         Ok(wait) => wait,
         Err(err) => {
@@ -1574,5 +1682,84 @@ mod tests {
         assert_eq!(parse_lock_wait("2h")?.as_secs(), 3600);
         assert!(parse_lock_wait("soon").is_err());
         Ok(())
+    }
+    #[test]
+    fn a_stale_marker_is_rescued_before_the_next_operation() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let _store = Store::open_in(temp.path())?;
+        store::write_marker_in(
+            temp.path(),
+            &OperationMarker {
+                uuid: "01a23e19-0000-7000-8000-000000000000".into(),
+                kind: OperationKind::Bootstrap,
+                started_at: "2026-01-01T00:00:00Z".into(),
+                command: "dot apply --yes".into(),
+                pid: Some(4_194_304),
+                process_start: Some("linux:0".into()),
+            },
+        )?;
+        let mut writer = Writer::begin(
+            temp.path(),
+            OperationKind::Bootstrap,
+            "bootstrap",
+            TrackedSet::default(),
+            std::time::Duration::ZERO,
+            false,
+        )?;
+        let marker = store::read_marker_in(temp.path())?.unwrap();
+        assert_eq!(marker.pid, Some(std::process::id()));
+        assert!(store::rescued_dir_in(temp.path())?.read_dir()?.next().is_some());
+        writer.finish(None, None, true)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_marker_this_process_tree_owns_does_not_block_it() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let _store = Store::open_in(temp.path())?;
+        store::write_marker_in(
+            temp.path(),
+            &OperationMarker {
+                uuid: "01a23e19-0000-7000-8000-000000000000".into(),
+                kind: OperationKind::Bootstrap,
+                started_at: "2026-01-01T00:00:00Z".into(),
+                command: "dot apply --yes".into(),
+                pid: Some(std::process::id()),
+                process_start: super::super::owner::current_start(),
+            },
+        )?;
+        // The lock is held by this very process, so waiting on it could never
+        // end; the run proceeds without a journal instead.
+        let held = LockFile::at(&store::operation_lock_in(temp.path()))
+            .try_lock()?
+            .unwrap();
+        let mut writer = Writer::begin(
+            temp.path(),
+            OperationKind::Bootstrap,
+            "bootstrap",
+            TrackedSet::default(),
+            std::time::Duration::ZERO,
+            false,
+        )?;
+        writer.finish(None, None, true)?;
+        drop(held);
+        Ok(())
+    }
+
+    #[test]
+    fn the_refusal_names_the_owner_and_its_recovery() {
+        let busy = OperationLockBusy(Some(OperationMarker {
+            uuid: "01a23e19-0000-7000-8000-000000000000".into(),
+            kind: OperationKind::Bootstrap,
+            started_at: "2026-01-01T00:00:00Z".into(),
+            command: "dot apply --yes".into(),
+            pid: Some(14205),
+            process_start: Some("linux:0".into()),
+        }));
+        let text = busy.to_string();
+        assert!(text.contains("pid 14205"), "{text}");
+        assert!(text.contains("bootstrap (dot apply --yes)"), "{text}");
+        assert!(text.contains("started"), "{text}");
+        assert!(text.contains("mise dot operation --clear"), "{text}");
     }
 }
