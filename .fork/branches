@@ -1,5 +1,7 @@
 # Topic branches carried in every build, merged in this order onto the mirror branch.
-# Each is cut from the mirror, so each is also a clean upstream pull request.
+# A topic is cut from the mirror when it is created; it may lag the mirror by many
+# commits, so its assembly conflicts are resolved once in .fork/rr-cache and
+# replayed on every later build. Keep each topic's change upstream-PR-ready.
 fix/dotfiles-sync-source-a165f59
 fix/dot-encrypted-merge
 fix/base-replay-merge-01a1f570
