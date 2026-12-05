@@ -1495,7 +1495,9 @@ impl HistoryRepo {
                         } else {
                             format!("{from_path} / {to_path}")
                         };
-                        bail!("{path} is not in either snapshot");
+                        bail!(
+                            "{path} is not in either snapshot; pass the live path, e.g. ~/.config, or the store path, e.g. home/.config"
+                        );
                     }
                 }
             }
@@ -1570,7 +1572,9 @@ impl HistoryRepo {
             }
         }
         if paths.is_empty() && opts.paths.is_some() {
-            bail!("path is not in either snapshot");
+            bail!(
+                "path is not in either snapshot; pass the live path, e.g. ~/.config, or the store path, e.g. home/.config"
+            );
         }
         let mut output = vec![];
         let mut changed = false;
@@ -3498,6 +3502,73 @@ mod tests {
             )
             .unwrap_err();
         assert!(missing.to_string().contains("not in either snapshot"));
+    }
+
+    /// A checkpoint recorded under a store-relative path answers both the
+    /// live form and the store form, and a path no checkpoint holds still
+    /// errors naming both forms.
+    #[test]
+    fn a_store_path_and_its_live_form_select_the_same_checkpoint() {
+        if mise_util::git::plumbing_binary().is_none() {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(home.join(".config/zsh")).unwrap();
+        std::fs::write(home.join(".config/zsh/05-env.zsh"), "one\n").unwrap();
+        let repo = repo(tmp.path());
+        let a = repo
+            .capture(&[root("home", &home, &[".config/zsh/05-env.zsh"])])
+            .unwrap();
+        std::fs::write(home.join(".config/zsh/05-env.zsh"), "two\n").unwrap();
+        let b = repo
+            .capture(&[root("home", &home, &[".config/zsh/05-env.zsh"])])
+            .unwrap();
+
+        let mut first = crate::history::checkpoint::test_checkpoint("a", Some(&a.tree));
+        first.changes.added.push("~/.config/zsh/05-env.zsh".into());
+        let mut second = crate::history::checkpoint::test_checkpoint("b", Some(&b.tree));
+        second.changes.modified.push("~/.config/zsh/05-env.zsh".into());
+
+        let store_form = super::super::tracked::history_path_arg("home/.config/zsh").unwrap();
+        let live_form = super::super::tracked::history_path_arg("~/.config/zsh").unwrap();
+        assert_eq!(store_form, live_form);
+        assert!(first.changes.touches(&store_form));
+        assert!(second.changes.touches(&live_form));
+        assert!(!first.changes.touches("home/.config/zsh"));
+
+        let patch_of = |tree_path: &str| {
+            let result = repo
+                .diff(
+                    &a.tree,
+                    &b.tree,
+                    &DiffOpts {
+                        patch: true,
+                        paths: Some((tree_path.into(), tree_path.into())),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            String::from_utf8(result.output).unwrap()
+        };
+        let stored = patch_of("home/.config/zsh");
+        assert!(stored.contains("-one") && stored.contains("+two"), "{stored}");
+
+        let missing = repo
+            .diff(
+                &a.tree,
+                &b.tree,
+                &DiffOpts {
+                    paths: Some(("home/absent".into(), "home/absent".into())),
+                    ..Default::default()
+                },
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(
+            missing.contains("not in either snapshot") && missing.contains("pass the live path"),
+            "{missing}"
+        );
     }
 
     #[test]

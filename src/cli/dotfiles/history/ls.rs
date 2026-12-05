@@ -23,7 +23,11 @@ pub(crate) struct HistoryLs {
     #[usage(long, short = 'n', default_value_t = 20, default = "20")]
     limit: usize,
 
-    /// Only checkpoints where this path (or something under it) changed
+    /// Only checkpoints where this path (or something under it) changed.
+    ///
+    /// Accepts the live path (`~/.config`, or its absolute form) or the
+    /// store path (`home/.config`, with or without a leading `/`). A path
+    /// no checkpoint holds is an error, not an empty list.
     #[usage(long, value_name = "PATH")]
     path: Option<String>,
 
@@ -71,7 +75,17 @@ impl HistoryLs {
             entries.retain(|entry| entry.checkpoint.labels.contains(label));
         }
         if let Some(path) = &self.path {
-            let path = display_arg(path);
+            let path = display_arg(path)?;
+            if !entries
+                .iter()
+                .any(|entry| entry.checkpoint.changes.touches(&path))
+            {
+                let live = crate::system::history::tracked::history_path_arg("~/.config")
+                    .unwrap_or_else(|_| "~/.config".into());
+                eyre::bail!(
+                    "no checkpoint holds {path}; pass the live path, e.g. {live}, or the store path, e.g. home/.config"
+                );
+            }
             entries.retain(|entry| entry.checkpoint.changes.touches(&path));
         }
         if let Some(trigger) = &self.trigger {
