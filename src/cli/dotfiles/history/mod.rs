@@ -66,12 +66,11 @@ impl DotfilesHistory {
 }
 
 /// The display form of a path argument (`~/…` under `$HOME`).
-pub(crate) fn display_arg(path: &str) -> String {
-    // Use the checkpoint's portable root mapping. Normalizing the target and
-    // abbreviating against the unnormalized HOME loses root aliases. The tree
-    // conversion also preserves a symlink leaf rather than following it.
-    use crate::system::history::tracked::{display_to_tree_path, tree_path_to_display};
-    tree_path_to_display(&display_to_tree_path(path))
+/// The display form a `--path` argument matches against, from the live
+/// path or the store path (`home/.config`, with or without a leading `/`).
+pub(crate) fn display_arg(path: &str) -> Result<String> {
+    crate::system::history::tracked::history_path_arg(path)
+}
 }
 
 pub(crate) fn local_time(rfc3339: &str) -> String {

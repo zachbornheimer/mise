@@ -2,7 +2,7 @@ use eyre::{Result, bail};
 
 use super::display_arg;
 use crate::system::history::shadow::DiffOpts;
-use crate::system::history::tracked::display_to_tree_path;
+use crate::system::history::tracked::{display_to_tree_path, looks_like_tree_path};
 
 /// Compare checkpoints, or your files against one
 ///
@@ -43,7 +43,10 @@ pub(crate) struct HistoryDiff {
     #[usage(long, short)]
     patch: bool,
 
-    /// Restrict to one path (a file or a directory)
+    /// Restrict to one path (a file or a directory).
+    ///
+    /// Accepts the live path (`~/.config`, or its absolute form) or the
+    /// store path (`home/.config`, with or without a leading `/`).
     #[usage(long, value_name = "PATH")]
     path: Option<String>,
 
@@ -64,7 +67,7 @@ impl HistoryDiff {
         let Some(repo) = store.repo() else {
             bail!("comparing checkpoints requires git");
         };
-        let path = self.path.as_deref().map(display_arg);
+        let path = self.path.as_deref().map(display_arg).transpose()?;
         let (from, to, label) =
             if self.operation {
                 if self.b.is_some() {
@@ -135,6 +138,7 @@ impl HistoryDiff {
         let paths = path
             .as_deref()
             .map(|path| -> Result<_> {
+                let stored = self.path.as_deref().filter(|raw| looks_like_tree_path(raw));
                 let local =
                     crate::system::history::tracked::normalize_target(std::path::Path::new(path));
                 let mapped = |tree: &str| -> Result<String> {
@@ -146,9 +150,29 @@ impl HistoryDiff {
                             return entry.tree_path(&local);
                         }
                     }
+                    // a store path is already the tree path; running it through
+                    // the live conversion addresses `fs/home/...`, which the
+                    // snapshot does not hold
+                    if let Some(stored) = stored {
+                        return Ok(stored.trim_start_matches('/').to_string());
+                    }
                     Ok(display_to_tree_path(path))
                 };
-                Ok((mapped(&from)?, mapped(&to)?))
+                let (left, right) = (mapped(&from)?, mapped(&to)?);
+                let held = |tree: &str, mapped_path: &str| -> Result<bool> {
+                    Ok(repo.object_type(&format!("{tree}:{mapped_path}"))?.is_some()
+                        || repo.ls_tree(tree)?.iter().any(|entry| {
+                            entry.path == mapped_path
+                                || entry.path.starts_with(&format!("{mapped_path}/"))
+                        }))
+                };
+                if !held(&from, &left)? && !held(&to, &right)? {
+                    let live = display_arg("~/.config").unwrap_or_else(|_| "~/.config".into());
+                    bail!(
+                        "{path} is not in either snapshot; pass the live path, e.g. {live}, or the store path, e.g. home/.config"
+                    );
+                }
+                Ok((left, right))
             })
             .transpose()?;
         let result = repo.diff(

@@ -31,7 +31,10 @@ pub(crate) struct HistoryShow {
     #[usage(long)]
     files: bool,
 
-    /// Resolve `latest~N` among the checkpoints where this path changed
+    /// Resolve `latest~N` among the checkpoints where this path changed.
+    ///
+    /// Accepts the live path (`~/.config`, or its absolute form) or the
+    /// store path (`home/.config`, with or without a leading `/`).
     #[usage(long, value_name = "PATH")]
     path: Option<String>,
 }
@@ -45,7 +48,7 @@ impl HistoryShow {
             return Ok(());
         }
         let (store, _tracked, entries) = super::open().await?;
-        let path = self.path.as_deref().map(display_arg);
+        let path = self.path.as_deref().map(display_arg).transpose()?;
         let entry = super::resolve(
             self.reference.as_deref().unwrap_or("latest"),
             &entries,

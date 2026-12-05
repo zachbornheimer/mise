@@ -2734,6 +2734,68 @@ pub fn tree_path_to_display(tree_path: &str) -> String {
     }
 }
 
+/// A snapshot-tree path as `git log -- <path>` prints it: `home/.zshrc`,
+/// `fs/etc/hosts`, with or without one leading `/`.
+///
+/// A live path (`~/.zshrc`, an absolute path, a path that exists) is not
+/// one of these. `display_to_tree_path` turns that form into a tree path,
+/// and feeding a tree path through it again addresses a path the store
+/// does not hold (`fs/home/.zshrc`).
+pub fn looks_like_tree_path(path: &str) -> bool {
+    let path = path.strip_prefix('/').unwrap_or(path).trim_end_matches('/');
+    if path.is_empty() || path.contains("\\") {
+        return false;
+    }
+    let (stem, rest) = path.split_once('/').unwrap_or((path, ""));
+    let root = stem.split('@').next().unwrap_or(stem);
+    if root.is_empty() || rest.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
+        return false;
+    }
+    matches!(root, "home" | "config" | "fs")
+}
+
+/// The display form checkpoints record a change under (`~/.zshrc`), from
+/// either form a person can pass.
+///
+/// The live form is `~/.zshrc`, an absolute path, or a path that exists.
+/// The store form is the path the snapshot tree and `git log` use
+/// (`home/.zshrc`, with or without a leading `/`). A form that is neither
+/// fails, naming the live form this machine would accept.
+pub fn history_path_arg(path: &str) -> Result<String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        eyre::bail!(
+            "{path:?} is not a history path; pass the live path, e.g. {}",
+            live_path_example()
+        );
+    }
+    if looks_like_tree_path(trimmed) {
+        let stored = trimmed
+            .strip_prefix('/')
+            .unwrap_or(trimmed)
+            .trim_end_matches('/');
+        return Ok(tree_path_to_display(stored));
+    }
+    let stored = display_to_tree_path(trimmed);
+    if looks_like_tree_path(&stored) {
+        return Ok(tree_path_to_display(&stored));
+    }
+    eyre::bail!(
+        "{path:?} is not a history path; pass the live path, e.g. {}, or the store path, e.g. home/.config",
+        live_path_example()
+    )
+}
+
+/// One live path this machine accepts, for an error that has to name the form.
+fn live_path_example() -> String {
+    let home = display_path(&dirs::HOME);
+    if home == "~" {
+        "~/.config".to_string()
+    } else {
+        format!("{home}/.config")
+    }
+}
+
 /// Root aliases are portable through the home/config mapping. Aliases below
 /// those roots are not: canonicalizing them would silently change the enrolled
 /// destination on another machine. The leaf itself may still be a symlink.
@@ -5488,6 +5550,43 @@ mod tests {
             display_to_tree_path("/nonexistent-mise-test/hosts"),
             "fs/nonexistent-mise-test/hosts"
         );
+    }
+    #[test]
+    fn history_path_arg_accepts_the_live_form_and_the_store_form() {
+        let live = history_path_arg("~/.config/zsh").unwrap();
+        assert_eq!(live, "~/.config/zsh");
+        // the store form, as `git log -- home/.config/zsh` prints it, and
+        // the same string with one leading slash
+        assert_eq!(history_path_arg("home/.config/zsh").unwrap(), live);
+        assert_eq!(history_path_arg("/home/.config/zsh").unwrap(), live);
+        assert_eq!(history_path_arg("home/.config/zsh/").unwrap(), live);
+        // a file, not only a directory
+        assert_eq!(
+            history_path_arg("home/.config/zsh/05-env.zsh").unwrap(),
+            "~/.config/zsh/05-env.zsh"
+        );
+        // a path that exists on this machine round-trips through the live form
+        let home = display_path(&dirs::HOME);
+        let absolute = format!("{home}/.config");
+        assert_eq!(history_path_arg(&absolute).unwrap(), "~/.config");
+        assert_eq!(history_path_arg("home/.config").unwrap(), "~/.config");
+    }
+
+    #[test]
+    fn history_path_arg_refuses_a_form_it_cannot_match() {
+        for path in ["", "   "] {
+            let err = history_path_arg(path).unwrap_err().to_string();
+            assert!(
+                err.contains("pass the live path"),
+                "{path:?} -> {err}"
+            );
+        }
+        // feeding the store form through the live conversion used to address
+        // `fs/home/...`, a path the store does not hold
+        assert!(looks_like_tree_path("home/.config/zsh"));
+        assert!(looks_like_tree_path("/home/.config/zsh"));
+        assert!(!looks_like_tree_path("~/.config/zsh"));
+        assert!(!looks_like_tree_path("/Users/zbornheimer/.config/zsh"));
     }
 
     #[cfg(unix)]
