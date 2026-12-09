@@ -432,7 +432,7 @@ impl HistoryRepo {
                 "recording merge attributes in {}",
                 display_path(git.git_dir())
             )
-        })?
+        })?;
         // the binary may exist and still be unusable (a stub, a broken
         // install): probe it once so callers can say capture is unavailable
         git.run(PlumbingCall::new(["rev-parse", "--is-bare-repository"]))

@@ -707,10 +707,6 @@ fn sync_locked_waiting(
                     after_fetch(&origin.url);
                     upstream_commit = repo.ref_oid(UPSTREAM_REF)?;
                 }
-                    remote.fetch(&origin.branch)?;
-                    after_fetch(&origin.url);
-                    upstream_commit = repo.ref_oid(UPSTREAM_REF)?;
-                }
                 PushOutcome::Rejected(reason) => {
                     repo.delete_ref(PUSHING_REF)?;
                     bail!("publication kept being rejected after {attempts} attempts: {reason}")
@@ -952,7 +948,6 @@ fn finish_conversion(state_dir: &Path) -> Result<()> {
         }
     }
     Ok(())
-}
 }
 
 /// Changes one thing in `sync.json` under the sync lock, reading the record
