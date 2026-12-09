@@ -11,10 +11,6 @@ on:
     - cron: "17 6,18 * * *"
   workflow_dispatch:
     inputs:
-      base:
-        description: Exact replay-proven upstream base (full SHA)
-        type: string
-        required: false
       force:
         description: Rebuild even when the latest release already ships this merge
         type: boolean
@@ -45,4 +41,3 @@ jobs:
       targets: >-
         [{"target":"darwin-arm64","os":"macos-latest"},{"target":"linux-x64","os":"ubuntu-latest"}]
       force: ${{ inputs.force || false }}
-      base: ${{ inputs.base || '' }}
