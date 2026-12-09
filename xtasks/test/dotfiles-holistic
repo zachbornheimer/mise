@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Verify real-size dotfiles publication, concurrent saves and remote byte-for-byte adoption"
+set -euo pipefail
+exec python3 benchmarks/dotfiles/verify.py "$@"

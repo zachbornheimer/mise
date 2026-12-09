@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Create isolated encrypted dotfiles benchmark history; preserve user signing policy"
+set -euo pipefail
+exec python3 benchmarks/dotfiles/fixture.py "$@"

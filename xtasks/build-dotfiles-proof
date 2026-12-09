@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Build the combined dotfiles proof binary with explicit release settings"
+set -euo pipefail
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/Library/Caches/mise-atask/c}"
+echo "source_commit=$(git rev-parse HEAD)"
+echo "target_dir=$CARGO_TARGET_DIR"
+cargo build --locked --release -p mise
+"$CARGO_TARGET_DIR/release/mise" --version
+shasum -a 256 "$CARGO_TARGET_DIR/release/mise"
