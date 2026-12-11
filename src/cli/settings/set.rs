@@ -433,17 +433,17 @@ mod tests {
         assert!(parse("").is_empty());
         assert!(parse("[]").is_empty());
     }
-/// The value `mise settings set trusted_config_paths` is given when the caller passes a
-/// JSON array. Before this, `split_paths` treated the whole argument as one relative path
-/// and the writer stored `["<cwd>/[\"~/Zysys\", \"~/Developer\"]"]`.
-#[test]
-fn json_array_is_the_list_as_written() {
-    assert_eq!(
-        parse(r#"["~/Zysys", "~/Developer"]"#),
-        expect(&["~/Zysys", "~/Developer"])
-    );
-    assert_eq!(parse(r#"[ "~/a" ]"#), expect(&["~/a"]));
-}
+    /// The value `mise settings set trusted_config_paths` is given when the caller passes a
+    /// JSON array. Before this, `split_paths` treated the whole argument as one relative path
+    /// and the writer stored `["<cwd>/[\"~/Zysys\", \"~/Developer\"]"]`.
+    #[test]
+    fn json_array_is_the_list_as_written() {
+        assert_eq!(
+            parse(r#"["~/Zysys", "~/Developer"]"#),
+            expect(&["~/Zysys", "~/Developer"])
+        );
+        assert_eq!(parse(r#"[ "~/a" ]"#), expect(&["~/a"]));
+    }
 
     #[test]
     fn surrounding_whitespace_is_trimmed() {
