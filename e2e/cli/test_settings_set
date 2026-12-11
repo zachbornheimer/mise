@@ -84,4 +84,3 @@ assert_contains "cat $settings_config" 'trusted_config_paths = ["~/Zysys", "~/De
   mise settings set trusted_config_paths .
 )
 assert_contains "cat $settings_config" "trusted_config_paths = [\"${project}\"]"
-)
