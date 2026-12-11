@@ -71,3 +71,17 @@ mise settings set trusted_config_paths '~/.cache/upgrade-dependency'
 assert_contains "cat $settings_config" 'trusted_config_paths = ["~/.cache/upgrade-dependency"]'
 mise settings set jobs 4
 assert_contains "cat $settings_config" "jobs = 4"
+# The SETTING=VALUE form and the colon form write the same array. A relative path is the cwd.
+(
+  cd "$project"
+  mise settings set 'trusted_config_paths=["~/Zysys", "~/Developer"]'
+)
+assert_contains "cat $settings_config" 'trusted_config_paths = ["~/Zysys", "~/Developer"]'
+mise settings set trusted_config_paths '~/Zysys:~/Developer'
+assert_contains "cat $settings_config" 'trusted_config_paths = ["~/Zysys", "~/Developer"]'
+(
+  cd "$project"
+  mise settings set trusted_config_paths .
+)
+assert_contains "cat $settings_config" "trusted_config_paths = [\"${project}\"]"
+)

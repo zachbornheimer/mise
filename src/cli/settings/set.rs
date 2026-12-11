@@ -247,7 +247,7 @@ fn parse_list_by_comma(value: &str) -> Result<toml_edit::Value> {
 /// points to the same settings cannot drift apart again. On Windows it also strips surrounding
 /// double quotes, matching how the OS itself reads a path list.
 fn parse_list_by_os_path_separator(value: &str) -> Result<toml_edit::Value> {
-// A JSON array is the value the caller typed, not a path. `split_paths` has no
+    // A JSON array is the value the caller typed, not a path. `split_paths` has no
     // JSON form, so `["~/a", "~/b"]` became one relative path and `absolutize_paths`
     // joined the current directory onto that text, storing
     // `["<cwd>/[\"~/a\", \"~/b\"]"]` and exiting 0.
