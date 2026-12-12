@@ -264,13 +264,16 @@ jobs:
             ~/.cargo/.global-cache
       - run: rustup update stable --no-self-update && rustup default stable && rustup component add rustfmt clippy
       # Trusted runs reuse the objects on the volume and upload nothing to
-      # GitHub's cache, which this repository already fills. Untrusted runs get
-      # the github backend, which has nothing to restore unless an untrusted
-      # push to main saved an entry, so they usually build cold.
-      - uses: jdx/mr-boxington-action@135272c4f3b4a44642b52dab5df66a49403b8dd9 # v1.8.0
+      # GitHub's cache, which this repository already fills. That is why the
+      # empty-volume fallback is off: with it, a push to main that starts on an
+      # empty volume would save its objects there. Untrusted runs get the
+      # github backend, which has nothing to restore unless an untrusted push
+      # to main saved an entry, so they usually build cold.
+      - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           backend: ${{ inputs.trusted && 'local' || 'github' }}
           cache-generation: build-ubuntu-v1
+          empty-volume-fallback: false
       # mise is not installed yet, so call mbx directly: a plain `cargo` here
       # would bypass it.
       - run: |
@@ -377,11 +380,14 @@ jobs:
             ~/.cargo/.global-cache
       # Namespace builds reuse local objects. Main also publishes a target/registry
       # archive so GitHub-hosted untrusted builds have a cache to restore.
+      # The empty-volume fallback is off: main uses the github backend here, so
+      # no run would save the entry that an empty volume restores from.
       # Install mbx before bootstrapping this checkout's mise.
-      - uses: jdx/mr-boxington-action@135272c4f3b4a44642b52dab5df66a49403b8dd9 # v1.8.0
+      - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           backend: ${{ inputs.trusted && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && 'local' || 'github' }}
           cache-generation: unit-macos-v1
+          empty-volume-fallback: false
       # The self-hosted Macs have these installed as part of their host setup.
       - name: Install test tools
         if: needs.classify-changes.outputs.macos-self-hosted != 'true'
@@ -701,7 +707,7 @@ jobs:
           # Pushes to main rarely overflow to hosted runners, so windows-cache.yml saves this too.
           save-if: ${{ inputs.trusted && ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release' || startsWith(github.ref, 'refs/tags/v'))) || (inputs.windows-hosted && github.ref == 'refs/heads/main')) }}
       - name: cargo test
-        uses: jdx/workflows/retry@5b19a61a1d7ef89cd1f66e08d3578fd78827e463 # v1.3.1
+        uses: jdx/workflows/retry@292d647ab33822f4f2f10b6704310f979ef80fb4 # v1.3.2
         with:
           timeout_minutes: 30
           retry_wait_seconds: 30
@@ -739,7 +745,7 @@ jobs:
       # about once in 120 runs with a transient "directory name is invalid" (os error 267).
       # Two 17-minute attempts plus the wait fit inside the job's 40-minute limit.
       - name: Run Clippy on Windows
-        uses: jdx/workflows/retry@5b19a61a1d7ef89cd1f66e08d3578fd78827e463 # v1.3.1
+        uses: jdx/workflows/retry@292d647ab33822f4f2f10b6704310f979ef80fb4 # v1.3.2
         with:
           timeout_minutes: 17
           retry_wait_seconds: 30
@@ -787,7 +793,7 @@ jobs:
       - run: Add-Content $env:GITHUB_PATH "$env:GITHUB_WORKSPACE\target\debug"
       - uses: $/.github/actions/mise-tools
       - name: e2e
-        uses: jdx/workflows/retry@5b19a61a1d7ef89cd1f66e08d3578fd78827e463 # v1.3.1
+        uses: jdx/workflows/retry@292d647ab33822f4f2f10b6704310f979ef80fb4 # v1.3.2
         with:
           timeout_minutes: 30
           retry_wait_seconds: 30

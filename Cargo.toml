@@ -26,7 +26,7 @@ members = [
 
 [package]
 name = "mise"
-version = "2026.12.5"
+version = "2026.12.6"
 edition = "2024"
 description = "Dev tools, env vars, and tasks in one CLI"
 authors = ["Jeff Dickey (@jdx)"]
@@ -181,7 +181,7 @@ jiff_0_2 = { package = "jiff", version = "0.2" }
 log = "0.4"
 minisign-verify = "0.3"
 miette = { version = "7", features = ["fancy"] }
-nodejs-semver = "7"
+nodejs-semver = "8"
 notify = { version = "9", default-features = false, features = [
   "macos_fsevent",
 ] }
