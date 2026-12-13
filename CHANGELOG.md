@@ -1,5 +1,14 @@
 # Changelog
 
+## [2026.12.8](https://github.com/jdx/mise/releases/tag/v2026.12.8) - 2026-12-13
+
+### 📦 Aqua Registry Updates
+
+#### New Packages (2)
+
+- [`github/gh-aw`](https://github.com/github/gh-aw)
+- [`suzuki-shunsuke/tfpal`](https://github.com/suzuki-shunsuke/tfpal)
+
 ## [2026.12.7](https://github.com/jdx/mise/releases/tag/v2026.12.7) - 2026-12-12
 
 ### 🚀 Features
