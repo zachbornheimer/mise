@@ -1,5 +1,22 @@
 # Changelog
 
+## [2026.12.11](https://github.com/jdx/mise/releases/tag/v2026.12.11) - 2026-12-16
+
+### 🚀 Features
+
+- **(deps)** refresh Cargo, npm and uv lockfiles with mise deps upgrade by @jdx in [#16921](https://github.com/jdx/mise/pull/16921)
+- **(generate)** include project lockfiles in scheduled upgrade workflows by @jdx in [#16923](https://github.com/jdx/mise/pull/16923)
+- **(skills)** add `mise skills sync --agents-md` to point AGENTS.md at `mise status` by @jdx in [#16943](https://github.com/jdx/mise/pull/16943)
+- **(status)** add `mise status`, a summary of tools, tasks and env that skips untrusted config by @jdx in [#16930](https://github.com/jdx/mise/pull/16930)
+- **(upgrade)** include project dependencies in tool upgrade pull requests by @jdx in [#16922](https://github.com/jdx/mise/pull/16922)
+
+### 📦 Aqua Registry Updates
+
+#### New Packages (2)
+
+- [`getkeystile/keystile`](https://github.com/getkeystile/keystile)
+- [`github/gh-pr-artifact`](https://github.com/github/gh-pr-artifact)
+
 ## [2026.12.10](https://github.com/jdx/mise/releases/tag/v2026.12.10) - 2026-12-16
 
 ### 🚀 Features
