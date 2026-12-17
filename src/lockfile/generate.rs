@@ -394,7 +394,7 @@ pub fn is_current(
                 };
                 if !bindings_current
                     || !can_reuse(info, &tv.version)
-                    || needs_install_tree(backend.as_ref(), tv, &platform, info)
+                    || !platform_current(backend.as_ref(), tv, &platform, info)
                 {
                     return Ok(false);
                 }
@@ -425,6 +425,22 @@ pub fn is_current(
         }
     }
     Ok(true)
+}
+
+/// Keep the whole-file shortcut and individual artifact reuse in sync.
+/// A Nix narinfo URL identifies a store object without naming its release.
+/// Only the signed catalog can confirm that this pin belongs to the request.
+fn platform_current(
+    backend: &dyn Backend,
+    tv: &ToolVersion,
+    platform: &Platform,
+    info: &PlatformInfo,
+) -> bool {
+    (backend.get_type() != BackendType::Nix
+        || backend
+            .locked_entry_error(tv, &platform.to_key(), Some(info))
+            .is_none())
+        && !needs_install_tree(backend, tv, platform, info)
 }
 
 /// With install verification on, whether `info`, the entry of `tv` on
@@ -1422,9 +1438,8 @@ pub async fn generate(
             .and_then(|info| reused_resolution(info, &tv.version))
             .filter(|info| conda_deps_reusable(previous, &platform.to_key(), info))
             .filter(|info| {
-                tv.backend().is_ok_and(|backend| {
-                    !needs_install_tree(backend.as_ref(), &tv, &platform, info)
-                })
+                tv.backend()
+                    .is_ok_and(|backend| platform_current(backend.as_ref(), &tv, &platform, info))
             });
         if actual.is_none()
             && let Some(info) = reusable
