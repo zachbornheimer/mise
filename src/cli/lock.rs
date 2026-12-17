@@ -1032,6 +1032,10 @@ impl Lock {
         if !self.sidecars && !self.check {
             config = Toolset::install_config_plugins_and_reload(config, self.dry_run).await?;
         }
+        if self.check {
+            // Package discovery loads task files before the tool lock pass.
+            crate::config::skip_remote_task_includes();
+        }
         let packages = self.native_packages(&config).await?;
         let publish = !self.check && !self.dry_run;
         self.run_with_installed(None, LockfileUpdateMode::AllowLocked, config)
@@ -4113,7 +4117,7 @@ impl Lock {
         let mut unnamed_python_requests = Vec::new();
         for task in tasks.values() {
             let Some(config_path) =
-                self.task_config_path(task, config, config_paths, context.config_files)
+                task.tool_lock_config_path(config, context.config_files, config_paths)
             else {
                 continue;
             };
@@ -4202,46 +4206,6 @@ impl Lock {
             }
         }
         Ok(unnamed_python_requests)
-    }
-
-    fn task_config_path(
-        &self,
-        task: &Task,
-        config: &Config,
-        config_paths: &[PathBuf],
-        effective_config_files: &ConfigMap,
-    ) -> Option<PathBuf> {
-        if let Some(cf) = task.cf(config) {
-            let path = cf.get_path();
-            return config_paths
-                .iter()
-                .any(|candidate| candidate == path)
-                .then(|| path.to_path_buf());
-        }
-
-        let config_root = task.config_root.as_ref()?;
-        effective_config_files
-            .iter()
-            .filter(|(path, cf)| {
-                config_paths.iter().any(|candidate| candidate == *path)
-                    && cf.source().is_mise_toml()
-                    && cf
-                        .project_root()
-                        .unwrap_or_else(|| cf.config_root())
-                        .as_path()
-                        == config_root
-            })
-            .max_by_key(|(path, _)| {
-                let (lockfile_path, _) = lockfile::lockfile_path_for_config(
-                    path,
-                    config.monorepo_lockfile_root().as_deref(),
-                );
-                let is_base = lockfile_path
-                    .file_name()
-                    .is_some_and(|name| name == "mise.lock");
-                (is_base, path.components().count())
-            })
-            .map(|(path, _)| path.clone())
     }
 
     fn platform_selection(&self, settings: &Settings) -> Result<PlatformSelection> {

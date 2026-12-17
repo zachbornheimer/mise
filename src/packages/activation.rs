@@ -10,7 +10,7 @@ const DISCOVERY_PATHS: [&str; 2] = ["PKG_CONFIG_PATH", "CMAKE_PREFIX_PATH"];
 
 /// Apply the installed project group to the environment of an explicit `mise exec`.
 pub fn exec(config: &Config, env: &mut EnvMap, remove: &mut BTreeSet<String>) -> Result<()> {
-    let prefix = super::prefix(config)?;
+    let prefix = super::prefix(config, None)?;
     let paths = paths_for_child(prefix.as_deref(), env, remove)?;
     env.extend(paths);
     Ok(())
