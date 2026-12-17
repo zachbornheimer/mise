@@ -36,6 +36,16 @@ pub async fn lock_scopes(config: &Config, global: bool, local: bool) -> Result<V
     Ok(groups)
 }
 
+pub async fn scopes(config: &Config, project: Option<Scope>) -> Result<Vec<Scope>> {
+    collect_scopes(
+        config,
+        project,
+        TaskLoadContext::default(),
+        Discovery::Required,
+    )
+    .await
+}
+
 pub async fn install_scopes(config: &Config, monorepo: bool) -> Result<Vec<Scope>> {
     collect_scopes(
         config,

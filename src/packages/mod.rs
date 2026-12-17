@@ -17,9 +17,10 @@ pub mod activation;
 mod conda;
 mod plan;
 mod scopes;
-pub use scopes::{install_scopes, lock_scopes, task_config};
+pub use scopes::{install_scopes, lock_scopes, scopes, task_config};
 mod spec;
 pub use plan::{Change, Mode, Plan};
+pub use spec::parse_spec;
 
 pub type Roots = BTreeMap<String, String>;
 pub type NativeLocks = BTreeMap<String, BTreeMap<String, NativeLock>>;

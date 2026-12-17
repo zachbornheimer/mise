@@ -46,16 +46,24 @@ fixtures=$PWD
 mkdir -p project scripts-only/.mise/tasks workspace/app workspace/other
 cd project
 cat >mise.toml <<'TOML'
-[packages]
-"conda:example" = "*"
+# keep this comment
+[tasks.test]
+run = 'test -f "$PKG_CONFIG_PATH/test-lib.pc" && test -f "$PKG_CONFIG_PATH/example.pc" && echo visible'
 TOML
-assert_fail_contains "mise install --locked" "missing or stale"
-assert_succeed "mise lock"
+
+cp mise.toml original.toml
+assert_fail_contains "MISE_EXPERIMENTAL=0 mise pkg ls" "experimental"
+assert_contains "mise packages add conda:example --dry-run" "base-lib"
+assert_succeed "cmp mise.toml original.toml"
+assert_succeed "test ! -f mise.lock"
+assert_succeed "test ! -d '$MISE_DATA_DIR/packages'"
+mise pkg add conda:example
+assert_contains "cat mise.toml" "keep this comment"
+assert_contains "cat mise.toml" '"conda:example" = "*"'
 assert_contains "cat mise.lock" "native-packages"
-assert_contains "cat mise.lock" "base-lib"
 assert_not_contains "cat mise.lock" "$PWD"
-assert_succeed "mise lock --check"
-assert_succeed "mise install --locked"
+assert_contains "mise pkg ls" "conda:example@1.0"
+assert_contains "mise pkg why base-lib" "transitive"
 if command -v pkg-config >/dev/null && command -v cc >/dev/null; then
   cat >check.c <<'EOF'
 #include <example.h>
@@ -66,6 +74,10 @@ cc -fsyntax-only $(pkg-config --cflags example) check.c
 SH
   assert_succeed "mise x -- sh compile.sh"
 fi
+mise pkg add --task test test-lib
+assert_contains "mise pkg ls --task test" "[tasks.test.packages]"
+assert_not_contains "mise pkg ls" "test-lib"
+assert_contains "mise run test" "visible"
 cat >check-paths.sh <<'SH'
 set -eu
 test -f "$PKG_CONFIG_PATH/example.pc"
@@ -73,6 +85,31 @@ test ! -f "$PKG_CONFIG_PATH/test-lib.pc"
 test -f "$CMAKE_PREFIX_PATH/lib/cmake/base-lib.cmake"
 SH
 assert_succeed "mise x -- sh check-paths.sh"
+cp mise.toml before.toml
+cp mise.lock before.lock
+assert_fail "mise pkg add missing-lib"
+assert_fail "mise pkg add brew:missing-lib"
+assert_succeed "mise pkg upgrade example --dry-run"
+assert_succeed "mise install --locked"
+assert_succeed "cmp mise.lock before.lock"
+assert_succeed "cmp mise.toml before.toml"
+mise pkg add --task test 'example@>=1'
+assert_contains "mise pkg rm --task test example" "remains available"
+assert_contains "mise run test" "visible"
+mise pkg rm --task test test-lib
+assert_not_contains "mise pkg ls --task test" "test-lib"
+assert_not_contains "cat mise.lock" "test-lib"
+mise tasks add another --packages test-lib -- echo ok
+assert_contains "cat mise.toml" "test-lib"
+assert_fail_contains "mise install --locked" "missing or stale"
+mise lock
+mise install --locked
+assert_contains "mise pkg why --task another test-lib" "[tasks.another.packages]"
+mise pkg remove example
+assert_succeed "mise lock --check"
+assert_succeed "mise install --locked"
+assert_not_contains "cat mise.lock" "base-lib"
+assert_not_contains "cat mise.toml" "conda:example"
 
 # A script header can be the only package declaration in a project.
 cd "$fixtures/scripts-only"
@@ -89,6 +126,7 @@ assert_contains "cat mise.lock" "task:check-lib"
 assert_succeed "test ! -f .mise/tasks/mise.lock"
 assert_succeed "mise lock --check"
 assert_succeed "mise install --locked"
+assert_contains "mise pkg ls --task check-lib" "test-lib"
 assert_contains "mise run check-lib" "file-task-visible"
 # Lock each child with its own inherited roots, independently of the caller.
 cd "$fixtures/workspace"
@@ -120,6 +158,25 @@ assert_contains "cat mise.lock" "app/task://app:check-lib"
 assert_contains "cat mise.lock" "other/project"
 assert_succeed "mise lock --check"
 assert_succeed "mise install --monorepo --locked"
+assert_contains "cd app && mise pkg ls" "example"
+assert_not_contains "cd other && mise pkg ls" "example"
 assert_contains "mise run //app:check" "child-visible"
 assert_contains "cd app && mise run check-lib" "file-task-visible"
 assert_contains "mise run //app:check-lib" "file-task-visible"
+
+cd "$fixtures/project"
+# The config file determines global scope, even with a project overlay.
+cat >"$MISE_CONFIG_DIR/config.toml" <<'TOML'
+[packages]
+example = "*"
+TOML
+mise lock
+assert_succeed "test ! -f '$MISE_CONFIG_DIR/mise.lock'"
+cat >>mise.toml <<'TOML'
+[packages]
+test-lib = "*"
+TOML
+mise lock --global
+assert_contains "cat '$MISE_CONFIG_DIR/mise.lock'" "base-lib"
+assert_not_contains "cat '$MISE_CONFIG_DIR/mise.lock'" "test-lib"
+assert_succeed "mise lock --global --check"
