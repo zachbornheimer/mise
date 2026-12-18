@@ -44,6 +44,25 @@ fn nar_hash(nar: &[u8]) -> String {
     encoded
 }
 
+// Recreate the journal that existed immediately before receipt publication.
+// The permanent GC record alone deliberately cannot authorize cleanup.
+fn interrupted(root: &Path, journal: &Path) -> Result<()> {
+    let mut record: serde_json::Value =
+        serde_json::from_reader(File::open(root.join(gc::RECORD))?)?;
+    assert!(record.get("group").is_none());
+    let meta = root.symlink_metadata()?;
+    record["group"] = serde_json::json!({
+        "journal": journal,
+        "device": meta.dev(),
+        "inode": meta.ino(),
+        "retired": false,
+    });
+    let mut pending = tempfile::NamedTempFile::new_in(journal.parent().unwrap())?;
+    serde_json::to_writer(&mut pending, &record)?;
+    gc::publish_new(pending, journal)?;
+    Ok(())
+}
+
 #[test]
 fn signed_group_replay_and_private_discovery() -> Result<()> {
     let nar = archive(&[(
@@ -193,12 +212,241 @@ fn signed_group_replay_and_private_discovery() -> Result<()> {
     assert!(read(&other, &group)?.is_some());
     let path = receipt_path(&other, &group)?;
     let published: Receipt = serde_json::from_reader(File::open(&path)?)?;
+    // Receipt rename won, but the parent sync or journal cleanup failed.
+    // Retrying must preserve the live registration and require no transport.
+    let journal = path.with_extension("registering");
+    let record = published.root.join(gc::RECORD);
+    interrupted(&published.root, &journal)?;
+    let retry = || {
+        materialize(
+            &other,
+            &store,
+            &group,
+            &outputs,
+            &client,
+            |_| -> io::Result<&[u8]> { Err(io::Error::other("offline")) },
+        )
+    };
+    let unavailable = other.join("unavailable");
+    let alias = other.join("journal-alias");
+    fs::hard_link(&journal, &alias)?;
+    assert!(retry().is_err());
+    assert!(journal.is_file());
+    assert!(record.is_file());
+    fs::remove_file(alias)?;
+    fs::rename(&store, &unavailable)?;
+    retry()?;
+    assert!(!store.exists());
+    assert!(!journal.exists());
+    fs::rename(&unavailable, &store)?;
+    let retained = Registry::open(&store)?.plan(&inventory, 1, 0)?;
+    assert!(retained.objects.iter().all(|d| !d.is_candidate()));
+
     let retirement = gc::Retirement::load(&published.root, &client)?.unwrap();
-    fs::rename(path, other.join("unpublished"))?;
+    // Unpublished registration with two owners. Reject a wrong prefix
+    // marker, then force the first retirement to fail. The other must
+    // still complete, and retrying both IDs must be safe.
+    fs::rename(&path, other.join("unpublished"))?;
+    fs::copy(&record, &journal)?;
+    assert!(retry().is_err());
+    assert!(journal.exists());
+    assert!(record.is_file());
+    fs::remove_file(&journal)?;
+    interrupted(&published.root, &journal)?;
+    fs::remove_file(&record)?;
     gc::sync_dir(&other)?;
-    retirement.finish()?;
+    let marker = published.root.join(".mise-package");
+    let original = fs::read(&marker)?;
+    fs::rename(&store, &unavailable)?;
+    assert!(retry().is_err());
+    assert!(journal.exists());
+    assert!(published.root.join(OBJECTS).is_file());
+    assert!(!store.exists());
+    fs::rename(&unavailable, &store)?;
+    fs::write(&marker, "wrong group")?;
+    assert!(retry().is_err());
+    assert!(journal.exists());
+    fs::write(&marker, &original)?;
+    // A group marker alone cannot identify a recycled short name.
+    let moved = other.join("moved");
+    fs::rename(&published.root, &moved)?;
+    fs::create_dir(&published.root)?;
+    fs::set_permissions(&published.root, fs::Permissions::from_mode(0o700))?;
+    fs::write(&marker, &original)?;
+    let unrelated = published.root.join("other");
+    fs::write(&unrelated, "unrelated")?;
+    assert!(retry().is_err());
+    assert_eq!(fs::read(&unrelated)?, b"unrelated");
+    assert!(journal.exists());
+    file::remove_all(&published.root)?;
+    std::os::unix::fs::symlink(&moved, &published.root)?;
+    assert!(retry().is_err());
+    assert!(published.root.is_symlink());
+    fs::remove_file(&published.root)?;
+    fs::rename(&moved, &published.root)?;
+    let reader = File::open(&published.root)?;
+    reader.lock_shared()?;
+    assert!(retry().is_err());
+    assert!(journal.exists());
+    assert!(published.root.join(OBJECTS).is_file());
     assert!(
         Registry::open(&store)?
+            .plan(&inventory, 1, 0)?
+            .objects
+            .iter()
+            .all(|d| !d.is_candidate())
+    );
+    drop(reader);
+    let valid = fs::read(&journal)?;
+    let mut damaged: serde_json::Value = serde_json::from_slice(&valid)?;
+    let first = objects.iter().map(|o| &o.store_path).min().unwrap();
+    damaged["owners"][first.as_str()] = "invalid".into();
+    fs::write(&journal, serde_json::to_vec(&damaged)?)?;
+    assert!(retry().is_err());
+    assert!(journal.exists());
+    assert!(published.root.join(OBJECTS).is_file());
+    let partial = Registry::open(&store)?.plan(&inventory, 1, 0)?;
+    assert_eq!(
+        partial.objects.iter().filter(|d| d.is_candidate()).count(),
+        1
+    );
+    fs::write(&journal, valid)?;
+    assert!(retry().is_err()); // The new download fails after recovery.
+    assert!(!journal.exists());
+    assert!(!published.root.exists());
+    assert!(
+        Registry::open(&store)?
+            .plan(&inventory, 1, 0)?
+            .objects
+            .iter()
+            .all(|d| d.is_candidate())
+    );
+    retirement.finish()?; // Retrying a normal retirement is idempotent too.
+
+    let registry = Registry::open(&store)?;
+    let mut infos = gc::Infos::new();
+    let mut guards = Vec::new();
+    for object in &objects {
+        guards.push(gc::install(
+            &registry,
+            &client,
+            &object.store_path,
+            None,
+            &mut infos,
+            |key| Ok(cache[key].as_slice()),
+        )?);
+    }
+    fs::create_dir(&published.root)?;
+    fs::set_permissions(&published.root, fs::Permissions::from_mode(0o700))?;
+    fs::write(&marker, &original)?;
+    // Stop after successful rollback but before removing the reservation.
+    // Recovery cannot discard the journal until the prefix is gone.
+    assert!(
+        gc::publish(
+            &registry,
+            &guards,
+            &infos,
+            &published.root,
+            Some(&journal),
+            || eyre::bail!("publication failed"),
+        )
+        .is_err()
+    );
+    let reader = File::open(&published.root)?;
+    reader.lock_shared()?;
+    assert!(retry().is_err());
+    assert!(journal.is_file());
+    assert!(record.is_file());
+    drop(reader);
+    let reservation = File::open(&published.root)?;
+    recover_group(
+        &other,
+        &group,
+        &client,
+        &path,
+        &journal,
+        Some((&published.root, &reservation)),
+    )?;
+    assert!(!published.root.exists());
+    assert!(!journal.exists());
+
+    fs::create_dir(&published.root)?;
+    fs::set_permissions(&published.root, fs::Permissions::from_mode(0o700))?;
+    fs::write(&marker, &original)?;
+    // A stale open handle cannot authorize deleting a reused short name.
+    assert!(
+        recover_group(
+            &other,
+            &group,
+            &client,
+            &path,
+            &journal,
+            Some((&published.root, &reservation))
+        )
+        .is_err()
+    );
+    assert_eq!(fs::read(&marker)?, original);
+    drop(reservation);
+    // Make the store unavailable to the rollback itself. The journal
+    // must outlive the failed callback, even after the guards are gone.
+    let failure = gc::publish(
+        &registry,
+        &guards,
+        &infos,
+        &published.root,
+        Some(&journal),
+        || {
+            fs::rename(&store, &unavailable)?;
+            eyre::bail!("publication failed")
+        },
+    )
+    .unwrap_err();
+    fs::rename(&unavailable, &store)?;
+    drop(guards);
+    assert!(
+        failure
+            .to_string()
+            .contains("incomplete Nix registration rollback")
+    );
+    assert!(journal.exists());
+    assert!(
+        registry
+            .plan(&inventory, 1, 0)?
+            .objects
+            .iter()
+            .all(|d| !d.is_candidate())
+    );
+    // Interruption after retiring the owners and before finishing cleanup.
+    gc::GroupJournal::open(&journal, &client)?
+        .unwrap()
+        .retire()?;
+    assert!(
+        gc::GroupJournal::open(&journal, &client)?
+            .unwrap()
+            .retired()
+    );
+    let retired = fs::read(&journal)?;
+    // A missing marker cannot authorize deleting data even after retirement.
+    fs::remove_file(&marker)?;
+    assert!(retry().is_err());
+    assert_eq!(fs::read(&journal)?, retired);
+    assert!(record.is_file());
+    // A crash after unlinking the last marker leaves only the empty,
+    // still-identified reservation. Recovery can finish removing it.
+    fs::remove_file(&record)?;
+    assert!(retry().is_err()); // No transport after rollback.
+    assert!(!published.root.exists());
+    assert!(!journal.exists());
+    // The directory removal persisted but the journal unlink did not.
+    fs::write(&journal, retired)?;
+    fs::set_permissions(&journal, fs::Permissions::from_mode(0o600))?;
+    fs::rename(&store, &unavailable)?;
+    assert!(retry().is_err()); // Recovery succeeds, the missing store prevents reinstall.
+    assert!(!journal.exists());
+    assert!(!store.exists());
+    fs::rename(&unavailable, &store)?;
+    assert!(
+        registry
             .plan(&inventory, 1, 0)?
             .objects
             .iter()
@@ -336,15 +584,21 @@ fn signed_group_replay_and_private_discovery() -> Result<()> {
     fs::remove_file(&lost)?;
     assert!(!installed(&group)?);
     assert!(super::environment(&group, &requests).is_err());
+    let journal = metadata.with_extension("registering");
+    interrupted(&receipt.root, &journal)?;
     install()?;
+    assert!(!journal.exists());
+    assert!(receipt.root.join(gc::RECORD).is_file());
     let fresh: Receipt = serde_json::from_slice(&fs::read(&metadata)?)?;
     assert_ne!(fresh.root, receipt.root);
     assert!(receipt.root.is_dir());
     assert!(!lost.exists());
     assert!(super::environment(&group, &requests).is_ok());
+    interrupted(&fresh.root, &journal)?;
     crate::file::remove_all(&fresh.root)?;
     assert!(super::environment(&group, &requests).is_err());
     install()?;
+    assert!(!journal.exists());
     assert!(super::environment(&group, &requests).is_ok());
 
     // Never follow or replace a receipt symlink, malformed JSON or a
