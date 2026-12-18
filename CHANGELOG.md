@@ -1,5 +1,27 @@
 # Changelog
 
+## [2026.12.13](https://github.com/jdx/mise/releases/tag/v2026.12.13) - 2026-12-18
+
+### 🚀 Features
+
+- **(config)** add prompt setting to fail instead of asking by @jdx in [#17104](https://github.com/jdx/mise/pull/17104)
+- **(deps)** open a pull request for any dependency upgrade provider by @jdx in [#17062](https://github.com/jdx/mise/pull/17062)
+- **(upgrade)** close stale upgrade pull requests and keep human commits by @jdx in [#17076](https://github.com/jdx/mise/pull/17076)
+
+### 🐛 Bug Fixes
+
+- **(skills)** list .github on api.github.com when mise-versions refuses it by @jdx in [#17102](https://github.com/jdx/mise/pull/17102)
+
+### 📦 Registry
+
+- add a Windows backend for perl by @jdx in [#17103](https://github.com/jdx/mise/pull/17103)
+
+### 📦 Aqua Registry Updates
+
+#### New Packages (1)
+
+- [`dspv/caprock`](https://github.com/dspv/caprock)
+
 ## [2026.12.12](https://github.com/jdx/mise/releases/tag/v2026.12.12) - 2026-12-18
 
 ### 🚀 Features
