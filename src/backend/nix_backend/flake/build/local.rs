@@ -20,6 +20,13 @@ fn ordinary_outputs(drv: &serde_json::Value) -> bool {
         })
 }
 
+pub(super) struct Prepared<'a> {
+    resolved: &'a ResolvedInstallable,
+    name: &'a str,
+    vendor: Option<go::Vendor<'a>>,
+    dependency_keys: std::collections::BTreeSet<String>,
+}
+
 impl Local<'_> {
     fn entry(
         &self,
@@ -52,25 +59,19 @@ impl Local<'_> {
         )
     }
 
-    pub(super) fn realize<R: Read, M: Read>(
-        self,
-        (resolved, name, mut vendor): (&ResolvedInstallable, &str, Option<go::Vendor<'_>>),
-        root: &Path,
-        client: &Client,
-        dir: &output::Prefix,
-        offline: bool,
-        (mut fetch, mut modules): (
-            impl FnMut(&str) -> io::Result<R>,
-            impl FnMut(&str) -> io::Result<M>,
-        ),
-    ) -> Result<Report> {
+    // Invalid approvals must stop an app even if its output is cached.
+    pub(super) fn prepare<'a>(
+        &'a self,
+        resolved: &'a ResolvedInstallable,
+        name: &'a str,
+    ) -> Result<Prepared<'a>> {
         let closure = &resolved.closure;
         let mut dependency_keys = std::collections::BTreeSet::new();
         for drv in self.dependencies {
             let input = closure.derivations.get(drv)
                 .filter(|input| drv != &closure.drv_path &&
                     ordinary_outputs(&input.json))
-                .ok_or_else(|| eyre!("--build-dependency requires the exact .drv path of an ordinary dependency of the selected package"))?;
+                .ok_or_else(|| eyre!("--build-dependency requires the exact .drv path of an ordinary dependency of the selected output"))?;
             if let Some((_, toolchain)) = self.go.and_then(|go| go.vendor.as_ref()) {
                 ensure!(
                     !input.outputs.values().any(|path| path == toolchain),
@@ -84,6 +85,37 @@ impl Local<'_> {
                     .filter_map(|out| mise_pkg::narinfo_path(out)),
             );
         }
+        let vendor = match self.go {
+            Some(go) => go.vendor_request(self.snapshot, (closure, name))?,
+            None => None,
+        };
+        Ok(Prepared {
+            resolved,
+            name,
+            vendor,
+            dependency_keys,
+        })
+    }
+
+    pub(super) fn realize<R: Read, M: Read>(
+        self,
+        selection: Prepared<'_>,
+        root: &Path,
+        client: &Client,
+        dir: &output::Prefix,
+        offline: bool,
+        (mut fetch, mut modules): (
+            impl FnMut(&str) -> io::Result<R>,
+            impl FnMut(&str) -> io::Result<M>,
+        ),
+    ) -> Result<Report> {
+        let Prepared {
+            resolved,
+            name,
+            mut vendor,
+            dependency_keys,
+        } = selection;
+        let closure = &resolved.closure;
         let entry = self.entry(root, (resolved, name), offline)?;
         let prefix = dir.path.join("r");
 

@@ -1,10 +1,10 @@
-use super::super::roots;
+use super::build;
 use super::output::{self, Prefix};
 use super::runtime;
-use super::{Config, Settings, SettingsExt, Target, evaluate};
+use super::{Config, Settings, SettingsExt, Target};
 #[cfg(any(not(target_os = "macos"), test))]
 use crate::cmd::RunningPidGuard;
-use eyre::{Result, WrapErr, eyre};
+use eyre::{Result, WrapErr};
 use mise_pkg::nix::Client;
 use mise_pkg_nix_build::{AppProgram, ResolvedInstallable};
 use std::io::{self, Read};
@@ -24,22 +24,27 @@ pub async fn run(
     request: super::Request,
     args: Vec<String>,
     sandbox: bool,
+    options: build::BuildOptions,
 ) -> Result<ExitStatus> {
     eyre::ensure!(
         !sandbox || cfg!(target_os = "linux"),
         "sandboxed Nix apps require Linux"
     );
-    evaluate(
+    eyre::ensure!(
+        !options.build_local || (!sandbox && cfg!(target_os = "linux")),
+        "--build-local for apps requires Linux and cannot be combined with --sandbox"
+    );
+    build::with_selection(
         config,
         request,
         Target::App,
-        move |resolved, _, project, _| {
-            let root = roots::NixRoot::for_project(&project.root)?;
+        options,
+        move |resolved, root, local| {
             #[cfg(target_os = "linux")]
             if sandbox {
                 let (program, lease) = sandbox_program(
-                    &resolved,
-                    root.path(),
+                    resolved,
+                    root,
                     &Client::default(),
                     Settings::get().offline(),
                     runtime::transport(),
@@ -48,10 +53,11 @@ pub async fn run(
                     .wrap_err("running sandboxed flake app");
             }
             let mut app = stage(
-                &resolved,
-                root.path(),
+                resolved,
+                root,
                 &Client::default(),
                 Settings::get().offline(),
+                local,
                 runtime::transport(),
             )?;
             run_app(app.command(args), &mut app.dir).wrap_err("running verified flake app")
@@ -130,23 +136,19 @@ fn stage<R: Read>(
     root: &Path,
     client: &Client,
     offline: bool,
+    local: Option<build::Local<'_>>,
     fetch: impl FnMut(&str) -> io::Result<R>,
 ) -> Result<Staged> {
     let app = AppProgram::new(resolved)?;
-    let (dir, program) = output::stage(
+    let (dir, program) = build::stage(
         resolved,
         output::Purpose::Run(&app),
         root,
         client,
-        output::Lookup::signed(offline),
+        offline,
+        local,
         fetch,
     )?;
-    let program = program.ok_or_else(|| {
-        eyre!(
-            "{} is missing from the signed Nix cache",
-            resolved.closure.outputs()[app.output()]
-        )
-    })?;
     Ok(Staged { dir, program })
 }
 
