@@ -1,3 +1,5 @@
+mod interrupt;
+
 use super::super::build;
 use super::*;
 use base64::prelude::*;
@@ -289,6 +291,50 @@ fn tracked_app_preserves_exit_status_and_arguments() -> Result<()> {
     let mut dir = Prefix::new(root.path(), &cache.lease)?;
     drop(cache);
     assert_eq!(run_app(command, &mut dir)?.code(), Some(42));
+    let path = dir.path.clone();
+    drop(dir);
+    assert!(!path.exists());
+    assert_eq!(fs::read_dir(root.path().join("runtime/store"))?.count(), 0);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn successful_launcher_leaves_prefix_and_marker_for_live_worker() -> Result<()> {
+    use std::io::{Read, Write};
+    let root = tempfile::tempdir()?;
+    let cache = runtime::Runtime::open(root.path(), "test")?;
+    let mut dir = Prefix::new(root.path(), &cache.lease)?;
+    drop(cache);
+    let file = dir.path.join("input");
+    fs::write(&file, "test")?;
+    // A background shell may redirect stdin to /dev/null. Give it a
+    // separate read end on fd 1 and release it only after dropping Prefix.
+    let (wait, mut release) = io::pipe()?;
+    let (mut result, reply) = io::pipe()?;
+    let mut command = Command::new("/bin/sh");
+    command
+        .args([
+            "-c",
+            r#"(read -r line <&1 && test -f "$1" && echo present >&2) & exit 0"#,
+            "sh",
+        ])
+        .arg(&file)
+        .stdout(wait)
+        .stderr(reply);
+    assert!(run_app(command, &mut dir)?.success());
+    drop(dir);
+    writeln!(release, "check")?;
+    drop(release);
+    let mut answer = String::new();
+    result.read_to_string(&mut answer)?;
+    assert_eq!(answer, "present\n");
+    assert!(fs::read_dir(root.path().join("runtime/store"))?.any(|e| {
+        e.unwrap()
+            .file_name()
+            .as_encoded_bytes()
+            .starts_with(b".mise-running-")
+    }));
     Ok(())
 }
 

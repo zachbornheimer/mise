@@ -2,7 +2,8 @@ use super::super::roots;
 use super::output::{self, Prefix};
 use super::runtime;
 use super::{Config, Settings, SettingsExt, Target, evaluate};
-use crate::cmd::{RunningPidGuard, prepare_task_child, signal_child_tree};
+#[cfg(any(not(target_os = "macos"), test))]
+use crate::cmd::RunningPidGuard;
 use eyre::{Result, WrapErr, eyre};
 use mise_pkg::nix::Client;
 use mise_pkg_nix_build::{AppProgram, ResolvedInstallable};
@@ -10,6 +11,12 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::sync::Arc;
+use std::time::Duration;
+
+#[cfg(target_os = "linux")]
+mod sandbox;
+#[cfg(target_os = "linux")]
+mod workers;
 
 /// Run an explicitly selected app. Resolve and discovery never call this function.
 pub async fn run(
@@ -37,12 +44,8 @@ pub async fn run(
                     Settings::get().offline(),
                     runtime::transport(),
                 )?;
-                let running = lease.before_launch()?;
-                let status = program
-                    .status_trusted(&args)
-                    .wrap_err("running sandboxed flake app")?;
-                running.finish()?;
-                return Ok(status);
+                return sandbox::run(&lease, || Ok(program.spawn_trusted(&args)?))
+                    .wrap_err("running sandboxed flake app");
             }
             let mut app = stage(
                 &resolved,
@@ -59,12 +62,27 @@ pub async fn run(
 
 // Keep the app visible to mise's Ctrl-C handler even if only the parent
 // receives the signal. Dropping the async caller cannot cancel this wait.
-fn run_app(mut command: Command, dir: &mut Prefix) -> Result<ExitStatus> {
+fn run_app(command: Command, dir: &mut Prefix) -> Result<ExitStatus> {
+    let result = run_foreground(command, dir);
+    // The blocking result can win the race with the async Ctrl-C handler.
     if mise_util::cancel::is_cancelled() {
-        return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+        return Err(crate::request_exit(130));
     }
-    prepare_task_child(&mut command);
+    result
+}
+
+fn run_foreground(mut command: Command, dir: &mut Prefix) -> Result<ExitStatus> {
+    // Inherit the foreground process group and controlling terminal. Even
+    // with redirected stdin, an app can still prompt through /dev/tty.
+    #[cfg(target_os = "linux")]
+    let workers = workers::Workers::track(&mut command)?;
+    #[cfg(target_os = "macos")]
+    let watch = crate::cmd::ForegroundWatch::arm();
     let running = dir.lease.before_launch()?;
+    if mise_util::cancel::is_cancelled() {
+        running.finish()?;
+        return Err(crate::request_exit(130));
+    }
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(err) => {
@@ -72,15 +90,23 @@ fn run_app(mut command: Command, dir: &mut Prefix) -> Result<ExitStatus> {
             return Err(err.into());
         }
     };
+    drop(command);
     // Preserve both the prefix and marker if the child might still be live.
     dir.retained = true;
-    let guard = RunningPidGuard::new(Some(child.id()));
-    // An interrupt during spawn may have missed the new PID.
-    if mise_util::cancel::is_cancelled() {
-        signal_child_tree(child.id(), nix::sys::signal::SIGTERM);
+    // Leave time for reaping and prefix cleanup inside main's one-second
+    // runtime shutdown window, including when the async caller was dropped.
+    #[cfg(target_os = "macos")]
+    let status = watch.wait(&mut child, Duration::from_millis(500))?;
+    #[cfg(not(target_os = "macos"))]
+    let status = RunningPidGuard::wait_foreground(&mut child, Duration::from_millis(500))?;
+    #[cfg(target_os = "linux")]
+    if let Err(err) = workers.finish() {
+        warn!(
+            "Could not confirm flake worker exit ({err}), keeping {} and its running marker",
+            dir.path.display()
+        );
+        return Ok(status);
     }
-    let status = child.wait()?;
-    drop(guard);
     dir.retained = false;
     running.finish()?;
     Ok(status)
@@ -134,16 +160,14 @@ fn sandbox_program<R: Read>(
     offline: bool,
     mut fetch: impl FnMut(&str) -> io::Result<R>,
 ) -> Result<(mise_pkg_nix_build::CachedProgram, Arc<runtime::Lease>)> {
-    use mise_pkg_nix_build::{CachedProgram, CachedProgramReceipt, SubstitutionReceipt};
+    use mise_pkg_nix_build::{CachedProgramReceipt, SubstitutionReceipt};
     let app = AppProgram::new(resolved)?;
     let path = app.store_path();
-    let executable = app.relative_executable();
     let cache = output::signed_output(root, path)?;
     if let Some(saved) = cache.read::<output::SignedOutput>()? {
         return Ok((
-            CachedProgramReceipt::from(saved.receipt).replay(
-                path,
-                executable,
+            app.replay(
+                &CachedProgramReceipt::from(saved.receipt),
                 &cache.store,
                 &[client],
             )?,
@@ -154,8 +178,8 @@ fn sandbox_program<R: Read>(
         !offline,
         "missing signed sandboxed app receipt for {path} in offline mode"
     );
-    let (program, receipt) =
-        CachedProgram::stage_recorded(path, executable, &cache.store, &[client], |_, key| {
+    let (program, receipt) = app
+        .stage_recorded(&cache.store, &[client], |_, key| {
             fetch(key).map_err(|err| output::cache_error(key, err))
         })?
         .ok_or_else(|| eyre::eyre!("{path} is missing from the signed Nix cache"))?;
