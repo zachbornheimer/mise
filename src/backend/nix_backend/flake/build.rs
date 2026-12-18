@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[cfg(target_os = "linux")]
+mod go;
+#[cfg(target_os = "linux")]
 mod local;
 
 #[cfg(target_os = "linux")]
@@ -18,6 +20,8 @@ pub(super) struct Local<'a> {
     snapshot: &'a LocalFlake,
     project: &'a Path,
     data: &'a Path,
+    go: Option<&'a go::Approvals>,
+    dependencies: &'a std::collections::BTreeSet<String>,
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -29,7 +33,23 @@ pub async fn build(
     reference: String,
     output: Option<String>,
     build_local: bool,
+    public_go_module: Vec<String>,
+    build_dependency: Vec<String>,
 ) -> Result<PathBuf> {
+    ensure!(
+        public_go_module.is_empty() || (build_local && cfg!(target_os = "linux")),
+        "--public-go-module requires --build-local on Linux"
+    );
+    #[cfg(target_os = "linux")]
+    let go = go::Approvals::new(&public_go_module)?;
+    ensure!(
+        build_dependency.is_empty() || (build_local && cfg!(target_os = "linux")),
+        "--build-dependency requires --build-local on Linux"
+    );
+    #[cfg(target_os = "linux")]
+    let dependencies = build_dependency
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>();
     evaluate(
         config,
         reference,
@@ -48,6 +68,8 @@ pub async fn build(
                     snapshot: flake,
                     project: &project.root,
                     data: &crate::dirs::DATA,
+                    go: go.as_ref(),
+                    dependencies: &dependencies,
                 }),
                 #[cfg(not(target_os = "linux"))]
                 build_local.then_some(flake),
@@ -111,8 +133,7 @@ pub(super) fn realize<R: Read>(
     let policy = local.ok_or_else(|| eyre!("{logical} is missing from the signed Nix cache. On Linux, review the builder before opting in with --build-local"))?;
     #[cfg(target_os = "linux")]
     {
-        ensure!(name == "out", "local replay requires the out output");
-        let report = policy.realize(resolved, root, client, &dir, offline, fetch)?;
+        let report = policy.realize((resolved, name), root, client, &dir, offline, fetch)?;
         let path = output::selected(&report, logical)?;
         let mut dir = dir;
         dir.retain(logical)?;
