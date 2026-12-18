@@ -58,6 +58,35 @@ pub(super) mod trust;
 pub(crate) struct TaskPackagesDiscovered;
 
 impl Config {
+    /// Apply only declaration layers to inline tasks of this lockfile's writers.
+    /// Full task discovery would load includes and render unrelated templates.
+    pub(crate) fn inline_task_tools_for_lock(
+        &self,
+        writers: &[PathBuf],
+    ) -> Vec<(String, crate::task::TaskToolValue)> {
+        let definitions = std::cell::LazyCell::new(|| {
+            let graph = find_monorepo_config(&self.config_files)
+                .filter(|config| !config.task_defaults.is_empty())
+                .and_then(|_| self.workspace_project_graph_for_task_loading().ok());
+            collect_task_definitions(&self.config_files, graph.as_deref())
+        });
+        let mut tools = Vec::new();
+        for file in writers
+            .iter()
+            .filter_map(|path| self.config_files.get(path))
+        {
+            for task in file.tasks() {
+                let mut task = task.clone();
+                task.config_root.get_or_insert_with(|| file.config_root());
+                // A missing named template must not hide the task's own tools.
+                let _ = definitions::apply_named_template(&mut task, &definitions);
+                definitions::apply_workspace_task_default(&mut task, &definitions);
+                tools.extend(task.tools);
+            }
+        }
+        tools
+    }
+
     pub async fn tasks(&self) -> Result<Arc<BTreeMap<String, Task>>> {
         self.tasks_with_context(None).await
     }
