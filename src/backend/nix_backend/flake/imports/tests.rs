@@ -41,8 +41,8 @@ fn approved_generator_replays_only_the_pinned_source_offline() -> Result<()> {
         panic!("missing demand")
     };
     let request = format!("{}^dev", producer.drv_path);
-    assert!(Generator::approve(&producer, &[]).is_err());
-    assert!(Generator::approve(&producer, &[format!("{}^out", producer.drv_path)]).is_err());
+    assert!(Generator::approve(&producer, &[], None).is_err());
+    assert!(Generator::approve(&producer, &[format!("{}^out", producer.drv_path)], None).is_err());
     let (client, files) = super::super::builder_fixture::inputs(&producer)?;
     let private = || {
         tempfile::Builder::new()
@@ -53,7 +53,7 @@ fn approved_generator_replays_only_the_pinned_source_offline() -> Result<()> {
     let data = private()?;
     let plan = |offline: bool| {
         snapshot.resolve_with_imports_trusted(&inputs, system, selection, &[], |graph| {
-            let approved = Generator::approve(graph, std::slice::from_ref(&request)).unwrap();
+            let approved = Generator::approve(graph, std::slice::from_ref(&request), None).unwrap();
             approved
                 .load(
                     project.path(),
