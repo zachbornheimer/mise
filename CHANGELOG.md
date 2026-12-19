@@ -1,5 +1,17 @@
 # Changelog
 
+## [2026.12.14](https://github.com/jdx/mise/releases/tag/v2026.12.14) - 2026-12-19
+
+### 🚀 Features
+
+- **(pypi)** give uv the http.credentials login for its package index by @jdx in [#17171](https://github.com/jdx/mise/pull/17171)
+- **(upgrade)** let an upgrade group raise a tool's requirement while another updates it by @jdx in [#17160](https://github.com/jdx/mise/pull/17160)
+
+### 🐛 Bug Fixes
+
+- **(bootstrap)** drop the prune journal when removal fails before touching anything by @jdx in [#17185](https://github.com/jdx/mise/pull/17185)
+- **(upgrade)** prune replaced versions when a lockfile is shared with other configs by @jdx in [#17186](https://github.com/jdx/mise/pull/17186)
+
 ## [2026.12.13](https://github.com/jdx/mise/releases/tag/v2026.12.13) - 2026-12-19
 
 ### 🚀 Features
