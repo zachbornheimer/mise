@@ -696,7 +696,7 @@ impl Manifest {
 
     /// [`Self::entry`]'s manifest, read.
     pub(crate) fn read_entry(entry: &gix::object::tree::Entry<'_>) -> Result<Self> {
-        Self::read_gix_entry(entry)
+        Self::read_gix_entry(entry, false)
     }
 
     /// Visits the manifest of each of `commits` that has one, in order, but
