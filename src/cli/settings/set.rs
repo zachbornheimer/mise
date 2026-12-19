@@ -247,6 +247,13 @@ fn parse_list_by_comma(value: &str) -> Result<toml_edit::Value> {
 /// points to the same settings cannot drift apart again. On Windows it also strips surrounding
 /// double quotes, matching how the OS itself reads a path list.
 fn parse_list_by_os_path_separator(value: &str) -> Result<toml_edit::Value> {
+    // A JSON array is the value the caller typed, not a path. `split_paths` has no
+    // JSON form, so `["~/a", "~/b"]` became one relative path and `absolutize_paths`
+    // joined the current directory onto that text, storing
+    // `["<cwd>/[\"~/a\", \"~/b\"]"]` and exiting 0.
+    if let Some(array) = json_string_array(value) {
+        return Ok(array);
+    }
     if value.is_empty() || value == "[]" {
         return Ok(toml_edit::Array::new().into());
     }
@@ -281,6 +288,23 @@ fn absolutize_paths(value: toml_edit::Value) -> Result<toml_edit::Value> {
         })
         .collect::<toml_edit::Array>()
         .into())
+}
+
+/// A JSON array of strings, as `mise settings set` is told to accept for a list.
+/// Anything else (a bare path, a path list, a JSON array of non-strings) is not this form.
+fn json_string_array(value: &str) -> Option<toml_edit::Value> {
+    let parsed: serde_json::Value = serde_json::from_str(value.trim()).ok()?;
+    let items = parsed.as_array()?;
+    if items.iter().any(|item| !item.is_string()) {
+        return None;
+    }
+    Some(
+        items
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_string))
+            .collect::<toml_edit::Array>()
+            .into(),
+    )
 }
 
 fn parse_set_by_comma(value: &str) -> Result<toml_edit::Value> {
@@ -408,6 +432,17 @@ mod tests {
     fn empty_input_parses_to_an_empty_array() {
         assert!(parse("").is_empty());
         assert!(parse("[]").is_empty());
+    }
+    /// The value `mise settings set trusted_config_paths` is given when the caller passes a
+    /// JSON array. Before this, `split_paths` treated the whole argument as one relative path
+    /// and the writer stored `["<cwd>/[\"~/Zysys\", \"~/Developer\"]"]`.
+    #[test]
+    fn json_array_is_the_list_as_written() {
+        assert_eq!(
+            parse(r#"["~/Zysys", "~/Developer"]"#),
+            expect(&["~/Zysys", "~/Developer"])
+        );
+        assert_eq!(parse(r#"[ "~/a" ]"#), expect(&["~/a"]));
     }
 
     #[test]
