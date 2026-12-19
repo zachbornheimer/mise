@@ -343,10 +343,9 @@ Invalid incoming configuration, an unsafe local path, or staged Git changes in
 your own checkout of a tracked path also block the whole batch (commit or
 unstage them first); `mise dot status` and `mise doctor` name the paths and
 the last successful application. A few conflicts cannot be resolved with
-`pull`, such as changes to tracking or encryption settings or inactive
-platform variants.
-Histories with several Git merge bases are merged from the enrollment those
-bases share, so an independent addition from any base is kept. A path both
+`pull`, such as changes to tracking or encryption settings or inactive platform
+variants. Histories with several Git merge bases are merged from the enrollment
+those bases share, so an independent addition from any base is kept. A path both
 sides changed, including the bases themselves, stays a conflict that names
 the path. A history whose bases share no ancestry cannot be merged; `mise
 dot status` then prints the manual reconciliation. `mise dot conflicts`
