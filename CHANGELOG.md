@@ -1,5 +1,50 @@
 # Changelog
 
+## [2026.12.15](https://github.com/jdx/mise/releases/tag/v2026.12.15) - 2026-12-20
+
+### 🚀 Features
+
+- **(bootstrap)** hand a root-only host over to its inventory user with --initial-user by @jdx in [#17201](https://github.com/jdx/mise/pull/17201)
+- **(bootstrap)** declare sub-UID and sub-GID ranges for users by @jdx in [#17229](https://github.com/jdx/mise/pull/17229)
+- **(bootstrap)** set the hostname and timezone from [bootstrap.settings.host] by @jdx in [#17203](https://github.com/jdx/mise/pull/17203)
+- **(upgrade)** let upgrade PR groups turn on GitHub auto-merge by @jdx in [#17237](https://github.com/jdx/mise/pull/17237)
+
+### 🐛 Bug Fixes
+
+- **(bootstrap)** evaluate build.with? in a tap formula's class body by @jdx in [#17193](https://github.com/jdx/mise/pull/17193)
+- **(bootstrap)** evaluate tap formulae with the options the config selects by @jdx in [#17196](https://github.com/jdx/mise/pull/17196)
+- **(bootstrap)** write files the user already owns without sudo by @jdx in [#17231](https://github.com/jdx/mise/pull/17231)
+- **(bootstrap)** keep a file's service reload when the run stops before the services step by @jdx in [#17235](https://github.com/jdx/mise/pull/17235)
+- **(bootstrap)** remove apt packages and apt sources declared absent by @jdx in [#17232](https://github.com/jdx/mise/pull/17232)
+- **(bootstrap)** don't report a service its own condition skipped as drift by @jdx in [#17230](https://github.com/jdx/mise/pull/17230)
+- **(bootstrap)** keep declared firewall rules ahead of rules kept on record by @jdx in [#17200](https://github.com/jdx/mise/pull/17200)
+- **(bootstrap)** list firewall rules kept on record that no config declares by @jdx in [#17199](https://github.com/jdx/mise/pull/17199)
+- **(bootstrap)** keep the firewall's boot unit active after an apply by @jdx in [#17198](https://github.com/jdx/mise/pull/17198)
+- **(brew)** follow tap migrations, and plan tap formulae without Ruby on PATH by @jdx in [#17228](https://github.com/jdx/mise/pull/17228)
+- **(upgrade)** don't move a locked tool back to an older release under minimum_release_age by @jdx in [#17227](https://github.com/jdx/mise/pull/17227)
+- **(upgrade)** let --group take a comma-separated list, as generated workflows pass it by @jdx in [#17240](https://github.com/jdx/mise/pull/17240)
+
+### 📦️ Dependency Updates
+
+- update aube to 2.13.0, so npm updates keep versions a release age would roll back by @jdx in [#17241](https://github.com/jdx/mise/pull/17241)
+
+### Ci
+
+- **(deps)** require mise 2026.12.14 in dependency-updates by @jdx in [#17206](https://github.com/jdx/mise/pull/17206)
+- **(deps)** let a manual dependency-updates run pick its groups, and fix the daily run by @jdx in [#17238](https://github.com/jdx/mise/pull/17238)
+- **(deps)** fold the upgrade groups into fewer pull requests by @jdx in [#17234](https://github.com/jdx/mise/pull/17234)
+- pull the bootstrap smoke test's busybox from the ECR mirror by @jdx in [#17202](https://github.com/jdx/mise/pull/17202)
+
+### New Contributors
+
+- @jdx-aube-lock[bot] made their first contribution in [#17224](https://github.com/jdx/mise/pull/17224)
+
+### 📦 Aqua Registry Updates
+
+#### Updated Packages (1)
+
+- [`crate-ci/committed`](https://github.com/crate-ci/committed)
+
 ## [2026.12.14](https://github.com/jdx/mise/releases/tag/v2026.12.14) - 2026-12-19
 
 ### 🚀 Features
