@@ -7580,8 +7580,13 @@ dependencies = [
  "vfox",
  "walkdir 3.1.1",
  "which",
+<<<<<<< HEAD
  "windows-sys 0.101.0",
  "zeroize",
+=======
+ "windows-sys 0.61.2",
+ "yaml-edit",
+>>>>>>> 050744bb2bfcf24b4e88bf17ba7748847f31474d
 ]
 
 [[package]]
