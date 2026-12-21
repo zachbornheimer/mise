@@ -400,6 +400,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             }],
             recipients: vec![key.to_public().to_string()],
             ..Default::default()
