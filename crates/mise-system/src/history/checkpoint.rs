@@ -2872,6 +2872,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             }],
             exclude: vec![],
             recipients: vec![],
@@ -3544,6 +3545,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             })
         };
         let tracked = TrackedSet {
@@ -3971,6 +3973,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             });
             tracked_entries.push(entry);
         }
@@ -4023,6 +4026,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             };
             Ok((entry, enrollment))
         };
@@ -4369,6 +4373,7 @@ mod tests {
             variants: vec![],
             exclude: None,
             include: None,
+            merge: None,
         };
         let tracked = TrackedSet {
             manifest: super::super::manifest::Manifest {
@@ -4703,6 +4708,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             };
             Ok((entry, enrollment))
         };
