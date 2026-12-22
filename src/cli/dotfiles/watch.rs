@@ -56,6 +56,10 @@ pub(crate) struct DotfilesWatch {
 
 impl DotfilesWatch {
     pub(crate) async fn run(self) -> Result<()> {
+        // Saving and syncing history is background work: yield the CPU to
+        // whatever the user is doing, however this command was started. The
+        // local-scope watcher below inherits it.
+        lower_priority();
         // local-only history is watched by the same command in the local
         // scope, for as long as this one runs
         let _local = LocalWatcher::start(self.once, self.json).await?;
@@ -70,6 +74,38 @@ impl DotfilesWatch {
         Ok(())
     }
 }
+
+/// The niceness the watcher runs at: the lowest scheduling priority.
+#[cfg(unix)]
+const WATCH_NICE: nix::libc::c_int = 19;
+
+/// Run this process at the lowest scheduling priority. Only ever raises the
+/// niceness, which needs no privilege; a failure leaves the priority as it was.
+/// Linux keeps a niceness per thread, so every thread already started (the
+/// async runtime's workers) is lowered too; threads started later and child
+/// processes inherit from their creator.
+#[cfg(unix)]
+fn lower_priority() {
+    let set = |who: nix::libc::id_t| unsafe {
+        nix::libc::setpriority(nix::libc::PRIO_PROCESS, who, WATCH_NICE) == 0
+    };
+    #[cfg(target_os = "linux")]
+    if let Ok(threads) = std::fs::read_dir("/proc/self/task") {
+        for tid in threads
+            .flatten()
+            .filter_map(|entry| entry.file_name().to_str()?.parse::<nix::libc::id_t>().ok())
+        {
+            set(tid);
+        }
+        return;
+    }
+    if !set(0) {
+        debug!("could not lower the watcher's priority");
+    }
+}
+
+#[cfg(not(unix))]
+fn lower_priority() {}
 
 /// The watcher of this machine's local-only history, stopped with this one.
 /// One that fails is reported and started again, backing off while it
