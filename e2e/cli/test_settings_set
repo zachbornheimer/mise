@@ -55,3 +55,32 @@ assert "mise settings get python.compile" "false"
 
 # test "settings set" with no value and no = fails
 assert_fail "mise settings set all_compile"
+
+# A JSON array is the value, not a relative path. Before the fix this exited 0 and stored
+# the current directory joined onto the JSON text as the sole array element.
+project="$HOME/workdir/not-root"
+mkdir -p "$project"
+(
+  cd "$project"
+  mise settings set trusted_config_paths '["~/Zysys", "~/Developer"]'
+)
+assert_contains "cat $settings_config" 'trusted_config_paths = ["~/Zysys", "~/Developer"]'
+assert_not_contains "cat $settings_config" "$project/["
+# A value that is not a JSON array is still one path, and a number is still a number.
+mise settings set trusted_config_paths '~/.cache/upgrade-dependency'
+assert_contains "cat $settings_config" 'trusted_config_paths = ["~/.cache/upgrade-dependency"]'
+mise settings set jobs 4
+assert_contains "cat $settings_config" "jobs = 4"
+# The SETTING=VALUE form and the colon form write the same array. A relative path is the cwd.
+(
+  cd "$project"
+  mise settings set 'trusted_config_paths=["~/Zysys", "~/Developer"]'
+)
+assert_contains "cat $settings_config" 'trusted_config_paths = ["~/Zysys", "~/Developer"]'
+mise settings set trusted_config_paths '~/Zysys:~/Developer'
+assert_contains "cat $settings_config" 'trusted_config_paths = ["~/Zysys", "~/Developer"]'
+(
+  cd "$project"
+  mise settings set trusted_config_paths .
+)
+assert_contains "cat $settings_config" "trusted_config_paths = [\"${project}\"]"
