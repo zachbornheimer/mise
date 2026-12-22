@@ -1305,7 +1305,6 @@ pub(crate) fn running_operation_in(state_dir: &Path) -> Option<String> {
         Err(std::fs::TryLockError::Error(_)) => None,
     }
 }
-
 #[cfg(test)]
 thread_local! {
     /// How many checkpoint records this thread has materialized: the
