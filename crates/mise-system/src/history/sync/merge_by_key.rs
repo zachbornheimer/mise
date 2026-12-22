@@ -78,6 +78,7 @@ pub(super) fn manifest_tree(
             variants: vec![],
             exclude: None,
             include: None,
+            merge: None,
         }],
         recipients: vec![key.to_public().to_string()],
         ..Default::default()
@@ -178,6 +179,7 @@ fn still_listed(
         },
         &BTreeMap::from([(path.to_string(), record(base))]),
         &BTreeSet::new(),
+        &Manifest::default(),
     )
     .unwrap();
     plans.into_iter().any(|plan| plan.conflict.is_some())
