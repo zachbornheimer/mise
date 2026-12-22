@@ -1,5 +1,17 @@
 # Changelog
 
+## [2026.12.16](https://github.com/jdx/mise/releases/tag/v2026.12.16) - 2026-12-22
+
+### 🧪 Testing
+
+- **(nix)** support the default macOS temp directory in unit tests by @jdx in [#17303](https://github.com/jdx/mise/pull/17303)
+
+### 📦 Aqua Registry Updates
+
+#### New Packages (1)
+
+- [`slsa-framework/verifier`](https://github.com/slsa-framework/verifier)
+
 ## [2026.12.15](https://github.com/jdx/mise/releases/tag/v2026.12.15) - 2026-12-21
 
 ### 🚀 Features
