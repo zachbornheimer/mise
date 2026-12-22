@@ -1,5 +1,7 @@
 # Changelog
 
+## [2026.12.16](https://github.com/jdx/mise/releases/tag/v2026.12.16) - 2026-12-22
+
 ## [2026.12.15](https://github.com/jdx/mise/releases/tag/v2026.12.15) - 2026-12-21
 
 ### 🚀 Features
