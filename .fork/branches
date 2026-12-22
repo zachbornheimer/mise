@@ -16,3 +16,4 @@ fix/incremental-history-index
 fix/cold-history-recovery
 fix/settings-set-json-array
 perf/bounded-dot-status
+local/assembly-api-repair
