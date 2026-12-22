@@ -7717,6 +7717,7 @@ dependencies = [
  "which",
  "windows-sys 0.101.0",
  "xattr",
+ "yaml-edit",
  "zeroize",
 ]
 
