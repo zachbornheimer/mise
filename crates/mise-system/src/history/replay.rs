@@ -2437,6 +2437,7 @@ mod retention {
                     variants: vec![],
                     exclude: None,
                     include: None,
+                    merge: None,
                 }],
                 ..Default::default()
             },
