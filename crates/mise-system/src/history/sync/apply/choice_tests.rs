@@ -115,6 +115,7 @@ fn pull(machine: &Machine, take_remote: Vec<PathBuf>, keep_local: Vec<PathBuf>) 
         automatic: false,
         plan_only: false,
         wait: None,
+        json: false,
     };
     let mut status = run::read_status(store.state_dir())?;
     run::refresh_with_interaction(store, &incoming, &mut status, false)?;
