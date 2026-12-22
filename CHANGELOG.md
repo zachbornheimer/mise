@@ -1,5 +1,37 @@
 # Changelog
 
+## [2026.12.16](https://github.com/jdx/mise/releases/tag/v2026.12.16) - 2026-12-22
+
+### 🚀 Features
+
+- **(templates)** add worktree_slot filter by @jdx in [#17311](https://github.com/jdx/mise/pull/17311)
+- **(upgrade)** write conventional commit messages for upgrade groups, set by commit_message by @jdx in [#17244](https://github.com/jdx/mise/pull/17244)
+
+### 🐛 Bug Fixes
+
+- **(bootstrap)** install tap casks that name an arch suffix for only one CPU by @jdx in [#17302](https://github.com/jdx/mise/pull/17302)
+- **(task)** pass -- only to npm in imported node scripts by @jdx in [#17310](https://github.com/jdx/mise/pull/17310)
+- **(trust)** say when a config needs no trust in trust --show by @jdx in [#17306](https://github.com/jdx/mise/pull/17306)
+
+### 📚 Documentation
+
+- **(daemons)** show how to run a command when a daemon is ready by @jdx in [#17304](https://github.com/jdx/mise/pull/17304)
+- show how to restart a server after mise up upgrades it by @jdx in [#17301](https://github.com/jdx/mise/pull/17301)
+
+### 🧪 Testing
+
+- **(nix)** support the default macOS temp directory in unit tests by @jdx in [#17303](https://github.com/jdx/mise/pull/17303)
+
+### 📦 Registry
+
+- update jdix description by @jdx in [#17333](https://github.com/jdx/mise/pull/17333)
+
+### 📦 Aqua Registry Updates
+
+#### New Packages (1)
+
+- [`slsa-framework/verifier`](https://github.com/slsa-framework/verifier)
+
 ## [2026.12.15](https://github.com/jdx/mise/releases/tag/v2026.12.15) - 2026-12-21
 
 ### 🚀 Features
