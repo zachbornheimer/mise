@@ -1,0 +1,84 @@
+{
+ "id": "ZYS-14822",
+ "uuid": "394c8284-72d1-49f0-aa94-808ceecd66b6",
+ "title": "Unblock mise fork promotion: get darwin-arm64 a macOS arm64 runner and publish a tag newer than build-20261222040219-284adba-382572b",
+ "description": "## Problem\n\n`zachbornheimer/mise` fork promotion is blocked: GitHub never acquires a hosted macOS arm64 runner for `release / Build darwin-arm64`, the job is cancelled after \\~15 minutes queued, and `Publish prerelease`, `Install with mise on *` and `Promote to latest` are skipped. Every job that needs no macOS runner is green, so no source file, fork topic, cache entry or merge rule is at fault.\n\nDedupe key: `fork-build:mise:Build:runner-capacity` \u2014 a repeat of this cause comments here rather than filing another row; a promoted tag closes this ticket.\n\n## Repro\n\n1. `ghx run list --repo zachbornheimer/mise --limit 5 --json databaseId,status,conclusion,event,createdAt` \u2014 take the newest `fork.yml` run on `fork`.\n2. `ghx run watch <run-id> --repo zachbornheimer/mise --exit-status`.\n\nReproduces on the reported run and on every dispatch from 2026-12-22T17:02Z through 23:01:47Z: 51117389447, 51122026909, 51130170611, 51134782740, 51144521021, 51156110287, 51166315644, 51176834270, 51187661832, 51192873422 \u2014 each ends with the darwin job cancelled and `Promote to latest` skipped.\n\n## Expected\n\nA `fork.yml` run on `fork` acquires a macOS arm64 runner, `Promote to latest` publishes a tag newer than `build-20261222040219-284adba-382572b`, and that tag is commented on this ticket.\n\n## Actual\n\nReported run [51193406829](<https://github.com/zachbornheimer/mise/actions/runs/51193406829>) (`schedule` on `fork`, commit `7351754643a7094430c847c36c539c3959a4fbb4`, created 2026-12-22T23:04:37Z, conclusion `failure`), from `ghx run view 51193406829 --repo zachbornheimer/mise --json jobs`:\n\n| Job | Conclusion | Job id | Times (UTC) |\n| -- | -- | -- | -- |\n| release / Fast-forward the mirror | success | 158126432586 | 23:18:04 \u2192 23:18:32Z |\n| release / Merge | success | 158126816488 | 23:18:37 \u2192 23:19:03Z |\n| release / Check the merged tree | success | 158127141876 | 23:19:09 \u2192 23:22:02Z |\n| release / Build linux-x64 | success | 158127142199 | 23:19:09 \u2192 23:36:17Z |\n| release / Build darwin-arm64 | **cancelled** | 158127142219 | 23:19:03 \u2192 23:34:04Z (15m01s queued) |\n| release / Publish prerelease | skipped | 158137881869 | \u2014 |\n| release / Install with mise on \\* | skipped | 158137882127 | \u2014 |\n| release / Promote to latest | skipped | \u2014 | \u2014 |\n\nAnnotations on check-run 158127142219 (`ghx api repos/zachbornheimer/mise/check-runs/158127142219/annotations`):\n\n* `failure` \u2014 `The job was not acquired by Runner of type hosted even after multiple attempts`\n* `notice` \u2014 `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.`\n\nThe consequence is a stale release, not a lost build: as of 2026-12-22T23:41Z the latest release is still `build-20261222040219-284adba-382572b` (published 2026-12-22T04:31:10Z). A dispatch, run 51204600172, was started 2026-12-23T00:06:33Z and was in progress when this was rewritten.\n\n## Environment\n\n* Caller: `zachbornheimer/mise` `.github/workflows/fork.yml` on branch `fork`; triggers `push: [fork]`, cron `17 6,18 * * *`, `workflow_dispatch`; `concurrency: fork-release` with `cancel-in-progress: false`, so drives serialize \u2014 check for a queued or running run before dispatching another.\n* Reusable workflow: `zysys/github-workflows/.github/workflows/fork.yml@dab2cee8c239a938e7b3c89eaeb9d1b708843b7e`.\n* Targets: `[{\"target\":\"darwin-arm64\",\"os\":\"macos-latest\"},{\"target\":\"linux-x64\",\"os\":\"ubuntu-latest\"}]`; build command `MACOSX_DEPLOYMENT_TARGET=12.0 cargo build --release --locked --bin mise`; the build job declares `timeout-minutes: 120`, so the 15-minute cut is not that timeout (what enforces it is unverified \u2014 see the comment).\n* Monitor: `~/Developer/Personal/dev-env/cloudflare/relay-edge/forkbuild.mjs` (`RUNNER_CAPACITY_CAUSE = \"runner-capacity\"`); the classification that produced this key shipped in <issue id=\"909f9c64-1da8-4c42-aad7-028d87eddfba\" label=\"ZYS-14815\" href=\"https://linear.app/zysys/issue/ZYS-14815/classify-a-macos-runner-capacity-cancellation-as-its-own-fork-outcome\" /> (PR `zachbornheimer/dev-env#498`).\n\n## Severity / impact\n\nRelease-blocking while it recurs. The mise fork's published binaries stay at `build-20261222040219-284adba-382572b` for as long as macOS arm64 runners are not acquired, and each recurrence burns about 15 minutes of macOS queue plus about 12 minutes of linux build. The assembled tree itself is healthy: `Merge`, `Check the merged tree` and `Build linux-x64` pass in every red run.\n\n## Non-goals\n\n* No `fork change` / `fork land`, and no edits to `.fork/branches` or `.fork/rr-cache`: no fork topic is implicated and there is no assembly conflict to resolve. Treating this as one is the exact misreading this ticket exists to prevent.\n* Do not drop `darwin-arm64` from the target matrix, and do not make it non-blocking for promotion. Both are product decisions; the durable mitigations are recommended in the comment and belong in their own ticket.\n* Do not rename the dedupe key or silence the monitor: a stalled promotion must stay visible as `fork-build:mise:Build:runner-capacity`.\n* Do not change the caller workflow or the pinned reusable workflow as part of closing this ticket.\n\n## Acceptance criteria\n\n- [ ] A `fork.yml` run on `fork` acquires a macOS arm64 runner and `Promote to latest` succeeds, publishing a tag newer than `build-20261222040219-284adba-382572b`; that tag is commented on this ticket.\n- [ ] Any `Build darwin-arm64` cancellation carrying the `not acquired by Runner of type hosted` annotation before that point is recorded as a comment on this row instead of a new ticket (key unchanged).\n- [ ] Closing this ticket changes no `.fork/*` file, no source file, and neither `fork.yml` nor its pinned reusable workflow (verifiable in the commit list of the closing change set \u2014 this ticket should have none).\n\n## Verify\n\n```bash\n# 1. is a run already queued or running? (concurrency: fork-release serializes drives)\nghx run list --repo zachbornheimer/mise --limit 5 --json databaseId,status,conclusion,event,createdAt\n\n# 2. watch the in-flight run to the end\nghx run watch <run-id> --repo zachbornheimer/mise --exit-status\n\n# 3. failure signature on any red run's darwin job\nghx run view <run-id> --repo zachbornheimer/mise --json jobs,conclusion,event\nghx api repos/zachbornheimer/mise/check-runs/<darwin-job-id>/annotations\n\n# 4. close-out: a promoted tag newer than build-20261222040219-284adba-382572b\nghx release list --repo zachbornheimer/mise --limit 3 --json tagName,publishedAt,isLatest\n```\n\n## Evidence & links\n\n* Reported run: [https://github.com/zachbornheimer/mise/actions/runs/51193406829](<https://github.com/zachbornheimer/mise/actions/runs/51193406829>) (failure, 2026-12-22T23:04:37Z, commit `7351754643a7094430c847c36c539c3959a4fbb4`); cancelled job [158127142219](<https://github.com/zachbornheimer/mise/actions/runs/51193406829/job/158127142219>).\n* In flight at rewrite time: [51204600172](<https://github.com/zachbornheimer/mise/actions/runs/51204600172>) (`workflow_dispatch`, started 2026-12-23T00:06:33Z).\n* Same cause, earlier rows: <issue id=\"79dc2353-3984-4e40-b808-9036ec7fb4cc\" label=\"ZYS-14816\" href=\"https://linear.app/zysys/issue/ZYS-14816/fork-buildmisebuildrunner-capacity-mise-fork-release-is-blocked-github\" /> (Canceled), <issue id=\"e1328dc1-22f4-4793-b954-fe123c991e56\" label=\"ZYS-14799\" href=\"https://linear.app/zysys/issue/ZYS-14799/promote-step-skipped-in-mise-fork-run-50956033094-because-the-darwin\" /> (Canceled), <issue id=\"6a3e31b1-1d31-462a-8ac3-2b377da3d9ff\" label=\"ZYS-14808\" href=\"https://linear.app/zysys/issue/ZYS-14808/scheduled-mise-fork-run-51075829784-failed-because-the-darwin-arm64\" /> (Duplicate).\n* Classification that produced this key: <issue id=\"909f9c64-1da8-4c42-aad7-028d87eddfba\" label=\"ZYS-14815\" href=\"https://linear.app/zysys/issue/ZYS-14815/classify-a-macos-runner-capacity-cancellation-as-its-own-fork-outcome\" /> (Done).\n* Why the previous key-holder closed without meeting its criteria: <issue id=\"44c7c254-2d18-4b1c-bc85-af5b19769e4e\" label=\"ZYS-14819\" href=\"https://linear.app/zysys/issue/ZYS-14819/fork-buildmisebuilddeferred-sync-forkyml-dispatch-reported-success\" /> (Canceled).\n* Open pull requests addressing this signature: none in `zachbornheimer/mise`, `zachbornheimer/dev-env` or `zysys/github-workflows` (checked 2026-12-23T00:07Z).\n* Platform behaviour and standard mitigations: see the comment.\n\n<!-- linear-backlog-review checked=2026-12-23T00:07:17.334Z hash=514cad54de906b8e verdict=current should_do=true ready=true reviewed=true -->",
+ "priority": {
+  "value": 0,
+  "name": "No priority"
+ },
+ "url": "https://linear.app/zysys/issue/ZYS-14822/unblock-mise-fork-promotion-get-darwin-arm64-a-macos-arm64-runner-and",
+ "gitBranchName": "zys-14822",
+ "createdAt": "2026-12-22T23:41:14.024Z",
+ "updatedAt": "2026-12-23T00:41:06.665Z",
+ "archivedAt": null,
+ "completedAt": null,
+ "startedAt": null,
+ "canceledAt": null,
+ "dueDate": null,
+ "slaStartedAt": null,
+ "slaMediumRiskAt": null,
+ "slaHighRiskAt": null,
+ "slaBreachesAt": null,
+ "status": "Ready for Development",
+ "statusType": "unstarted",
+ "labels": [
+  "Cloud",
+  "Bug"
+ ],
+ "attachments": [],
+ "documents": [],
+ "stateHistory": [
+  {
+   "state": {
+    "id": "f636f4a8-7a9f-4aef-b3a8-3ed80206650b",
+    "name": "Unreviewed",
+    "type": "backlog"
+   },
+   "startedAt": "2026-12-22T23:41:14.024Z",
+   "endedAt": "2026-12-23T00:07:15.379Z"
+  },
+  {
+   "state": {
+    "id": "c2b2fb1b-dba9-47a5-81bd-270052032f19",
+    "name": "Ready for Development",
+    "type": "unstarted"
+   },
+   "startedAt": "2026-12-23T00:07:15.379Z",
+   "endedAt": null
+  }
+ ],
+ "createdBy": "Relay",
+ "createdById": "6bbf7985-0a76-4e2e-ba8d-576aa4f5bfa9",
+ "delegate": "Relay",
+ "delegateId": "6bbf7985-0a76-4e2e-ba8d-576aa4f5bfa9",
+ "team": "Zysys",
+ "teamId": "e78ca2d1-ac08-46c1-a723-a8bf6f1fce7f",
+ "relations": {
+  "blocks": [],
+  "blockedBy": [],
+  "relatedTo": [
+   {
+    "id": "ZYS-14808",
+    "title": "Scheduled mise fork run 51075829784 failed because the darwin-arm64 build never got a macOS runner"
+   },
+   {
+    "id": "ZYS-14799",
+    "title": "Promote step skipped in mise fork run 50956033094 because the darwin-arm64 install job never got a macOS runner"
+   },
+   {
+    "id": "ZYS-14815",
+    "title": "Classify a macOS runner-capacity cancellation as its own fork outcome so mise stops filing unknown:unknown tickets and stops losing a promotion to it"
+   },
+   {
+    "id": "ZYS-14816",
+    "title": "[fork-build:mise:Build:runner-capacity] mise fork release is blocked: GitHub never acquired a macOS arm64 runner, nothing promoted since build-20261222040219-284adba-382572b"
+   },
+   {
+    "id": "ZYS-14819",
+    "title": "[fork-build:mise:Build:deferred-sync] fork.yml dispatch reported success while the deferred mirror fast-forward 7d579404..7758c1a1 skipped the whole mise build"
+   }
+  ],
+  "duplicateOf": null
+ }
+}

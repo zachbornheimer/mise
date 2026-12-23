@@ -1,0 +1,35 @@
+{
+ "comments": [
+  {
+   "id": "6f3edb49-8209-4cbb-8027-85f60b2e2988",
+   "body": "Still red: https://github.com/zachbornheimer/mise/actions/runs/51204917622 (workflow_dispatch, commit 7351754643a7); cause key `fork-build:mise:Build:runner-capacity`.",
+   "attachments": [],
+   "createdAt": "2026-12-23T00:41:06.720Z",
+   "updatedAt": "2026-12-23T00:41:06.665Z",
+   "parentId": null,
+   "resolvedAt": null,
+   "quotedText": null,
+   "author": {
+    "id": "6bbf7985-0a76-4e2e-ba8d-576aa4f5bfa9",
+    "name": "Relay"
+   },
+   "onBehalfOf": null
+  },
+  {
+   "id": "9eb806da-644e-4e51-a5b5-4b66a6c26ff3",
+   "body": "## Review notes \u2014 what I verified, and what actually fixes this (not part of the ticket's ask)\n\n**1. Adversarial check: the complaint is real, and it is not our code.** Run 51193406829 has every no-macOS job green (`Fast-forward`, `Merge`, `Check the merged tree`, `Build linux-x64`) and `Build darwin-arm64` cancelled after 15m01s of queue, with GitHub's own words on check-run 158127142219: `failure` *\"The job was not acquired by Runner of type hosted even after multiple attempts\"* plus `notice` *\"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.\"* The same signature appears in every red dispatch since 2026-12-22T17:02Z (51117389447, 51122026909, 51130170611, 51134782740, 51144521021, 51156110287, 51166315644, 51176834270, 51187661832, 51192873422). Ruled out as causes: fork topics and assembly (nothing else fails), billing or exhausted Actions minutes (linux jobs in the same runs execute normally), and a queue timeout of ours (the build job declares `timeout-minutes: 120` and the caller overrides nothing). The cost is real rather than cosmetic: the latest release is still `build-20261222040219-284adba-382572b` from 2026-12-22T04:31:10Z, so ~19 h without a promoted mise build.\n\n**2. Why this is not filed as a duplicate of ZYS-14816, though both carry the key.** 14816 held this exact key and was Canceled at 2026-12-22T23:01:16Z on the strength of a \"green run\" that built nothing: runs 51186612754 (22:28:47Z) and 51186852340 (22:30:04Z) concluded `success` as deferred-sync no-ops \u2014 the ZYS-14819 defect, not a promotion. 14816's own close condition, a tag newer than `284adba`, was never met, and it still has not been met. So this row is the live tracker for the key, not a repeat of it. If one row is preferred, cancel 14816 with a pointer to this one rather than the reverse: the monitor's dedupe only suppresses a new filing while an open row with this key exists, so closing this one as a duplicate buys another row on the next recurrence.\n\n**3. Is it a known problem with a standard answer? Yes \u2014 platform-wide, and the standard first answer is a client-side retry (unverified for our setup).**\n\n* `actions/runner-images` issue #15291 (\"no available macos-15 runners?\", Dec 2026): unrelated repositories report `macos-15`/`macos-26` jobs waiting ~15 minutes and then being cancelled with exactly this annotation; GitHub records them as `cancelled`, not `failed`, which is why a naive \"did any step fail?\" classifier degrades to `unknown:unknown` (that was ZYS-14812/ZYS-14815).\n* GitHub community discussion #160845 and the dev.to write-up \"macOS jobs stuck behind capacity constraints on GitHub Actions\": the standard remediation is to re-run **only** the job that never got a runner, rather than the whole run.\n* GitHub docs, Actions limits (`https://docs.github.com/en/actions/reference/limits`): 5 concurrent macOS jobs on Free/Pro/Team (50 on Enterprise); larger macOS runners draw on the same pool. Nothing in the documented limits explains a 15-minute queue cut.\n\nConclusion: no repo-side change makes a runner appear. Capacity refusal is weather; the durable answer is to stop letting a scarce hosted macOS arm64 leg gate an otherwise green release.\n\n**4. Recommendation (needs its own ticket; the cheap/durable choice is a product call for Zach).**\n\n| Option | Cost | Note |\n| -- | -- | -- |\n| Monitor re-dispatches once, with backoff, on this cause | small, `forkbuild.mjs` | Today the \"repair\" is a human or agent running `gh workflow run` \u2014 11 dispatches in ~7 h, identical outcome. Also flagged as a recommendation in ZYS-14815 |\n| Cross-compile `darwin-arm64` on `ubuntu-latest` (`cargo-zigbuild` / `osxcross`) | medium | The build is a plain `cargo build --release --locked --bin mise`, so it is a real candidate; it loses the macOS smoke run and changes what backs the macOS artifact \u2014 product call |\n| Larger macOS runner, or raised macOS concurrency via GitHub Support | support ticket / plan cost | Per the limits page, larger runners share the same macOS pool |\n\nMy read: auto-redispatch is the honest band-aid, cross-compilation is the durable fix, and neither belongs in a capacity-incident row whose close condition is a promoted tag.\n\n**5. Unverified at write time.** What enforces the 15-minute cut (GitHub's documented limits page has no such rule; the pinned workflow's build job declares `timeout-minutes: 120`) \u2014 worth one Support question if it recurs. The outcome of run 51204600172, dispatched 2026-12-23T00:06:33Z and `in_progress` at 00:06:59Z. Whether Relay refiles once this row closes.\n\n**6. Metadata decisions.** Labels `Cloud` + `Bug`, matching the sibling rows for this cause. Related: ZYS-14816 (same key, closed without meeting its criteria), ZYS-14815 (the classification that produced this key), ZYS-14819 (the deferred-sync no-op success behind that close). Priority left at **No priority** deliberately: a platform flake with a command-shaped close condition is not urgent, and inflating it would bury real P1s. Status **Ready for Development**: the next action is a command, not a judgement \u2014 check for the in-flight run, watch it, comment the promoted tag, and if capacity refuses again record the run here. No open pull request anywhere addresses this signature (checked `zachbornheimer/mise`, `zachbornheimer/dev-env`, `zysys/github-workflows` at 2026-12-23T00:07Z; the only related PR, `zachbornheimer/dev-env#498`, already merged for ZYS-14815).",
+   "attachments": [],
+   "createdAt": "2026-12-23T00:07:14.759Z",
+   "updatedAt": "2026-12-23T00:07:14.592Z",
+   "parentId": null,
+   "resolvedAt": null,
+   "quotedText": null,
+   "author": {
+    "id": "3a82b4d4-dbea-43e1-bdd3-a933aa98ff6a",
+    "name": "Zach Bornheimer"
+   },
+   "onBehalfOf": null
+  }
+ ],
+ "hasNextPage": false
+}

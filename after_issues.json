@@ -1,0 +1,139 @@
+[
+ {
+  "id": "ZYS-14831",
+  "title": "[fork-build:oh-my-pi:Merge] Finish the local/explicit-resume-lookup assembly resolution (3 files, 24 hunks)",
+  "createdAt": "2026-12-23T00:52:05.724Z",
+  "status": "Unreviewed",
+  "statusType": "backlog",
+  "project": null,
+  "labels": [],
+  "team": "Zysys",
+  "updatedAt": "2026-12-23T00:52:05.724Z",
+  "completedAt": null,
+  "canceledAt": null,
+  "description": "Child of <issue id=\"4dc6c5d0-a69f-4da2-9b4a-d92dce0df688\" label=\"ZYS-14823\" href=\"https://linear.app/zysys/issue/ZYS-14823/fork-buildoh-my-pimergelocalexplicit-resume-lookup-oh-my-pi-fork-build\" /> (fork-build:oh-my-pi red at Merge). The assembly conflict for topic `local/explicit-resume-lookup` on zachbornheimer/oh-my-pi is reproduced and fully analysed; the remaining work is a semantic merge in `packages/coding-agent/src/session/agent-session.\u2026 (truncated, use `get_issue` for full description)"
+ },
+ {
+  "id": "ZYS-14830",
+  "title": "Live proof: add a render_learning.ts CLI regression test in the omp profile",
+  "createdAt": "2026-12-23T00:50:25.340Z",
+  "status": "Unreviewed",
+  "statusType": "backlog",
+  "project": "AI Harness Code Efficiency",
+  "labels": [],
+  "team": "Zysys",
+  "updatedAt": "2026-12-23T00:51:02.711Z",
+  "completedAt": null,
+  "canceledAt": null,
+  "description": "## Repository\n\nzachbornheimer/dotfiles\n\n## Context\n\nControlled-rollout live proof for the annotated-transcript self-improvement work. The updated omp profile is tracked in this repository (branch `history`). The earlier Relay smoke ticket <issue id=\"a6f32d4c-0f57-437d-9e68-21c4f6b56b2b\" label=\"ZYS-11315\" href=\"https://linear.app/zysys/issue/ZYS-11315/relay-smoke-report-guest-environment\" /> ran one turn, but the updated harness has not been exer\u2026 (truncated, use `get_issue` for full description)"
+ },
+ {
+  "id": "ZYS-14829",
+  "title": "Cap concurrent headless learning workers and preflight memory and resolver health before each spawn",
+  "createdAt": "2026-12-23T00:49:01.057Z",
+  "status": "Unreviewed",
+  "statusType": "backlog",
+  "project": "AI Harness Code Efficiency",
+  "labels": [
+   "Improvement"
+  ],
+  "team": "Zysys",
+  "updatedAt": "2026-12-23T00:49:01.057Z",
+  "completedAt": null,
+  "canceledAt": null,
+  "description": "## Problem\n\nDuring `omp:01a233fa-038f-7007-94ce-a9ce13ea7c9e` (2026-12-01, items 1-581, `~/.omp/agent/threads/learn_from_transcript-b63db631538d9cf7-t0.jsonl`) the host ran \\~15 concurrent `bun`/`omp` headless workers plus \\~20 helper processes at load 119 (observed at `item:317`/`item:345`), 4.36 GiB resident, 25.9 GB of swap in use and 24 GB free RAM \u2014 a state ambiguous with the load-76.95 window that made synchronous bash calls expire at thei\u2026 (truncated, use `get_issue` for full description)"
+ },
+ {
+  "id": "ZYS-14828",
+  "title": "Settle a bash call at its own shell exit and escalate the second consecutive deadline expiry",
+  "createdAt": "2026-12-23T00:48:59.000Z",
+  "status": "Ready for Development",
+  "statusType": "unstarted",
+  "project": "AI Harness Code Efficiency",
+  "labels": [
+   "Bug"
+  ],
+  "team": "Zysys",
+  "updatedAt": "2026-12-23T00:50:39.361Z",
+  "completedAt": null,
+  "canceledAt": null,
+  "description": "## Problem\n\nIn `omp:01a233fa-038f-7007-94ce-a9ce13ea7c9e` (2026-12-01, items 1-581, `~/.omp/agent/threads/learn_from_transcript-b63db631538d9cf7-t0.jsonl`) **24 bash calls** (`item:390-581`) returned `bash: tool call timed out` *after* they had already printed their usable output, costing about **2,415 s (\\~40 min)** of reported tool time. The timeout is the only way such a call comes back, and the timeout result merges usable output with an err\u2026 (truncated, use `get_issue` for full description)"
+ },
+ {
+  "id": "ZYS-14827",
+  "title": "Return an uninspectable dotfile stop as a typed blocked verdict with a condition digest",
+  "createdAt": "2026-12-23T00:48:57.617Z",
+  "status": "Ready for Development",
+  "statusType": "unstarted",
+  "project": "AI Harness Code Efficiency",
+  "labels": [
+   "Bug"
+  ],
+  "team": "Zysys",
+  "updatedAt": "2026-12-23T00:49:36.475Z",
+  "completedAt": null,
+  "canceledAt": null,
+  "description": "## Problem\n\nDuring the same session's resolver outage (`omp:01a233fa-038f-7007-94ce-a9ce13ea7c9e` (2026-12-01, items 1-581, `~/.omp/agent/threads/learn_from_transcript-b63db631538d9cf7-t0.jsonl`)) the dotfile-landing stop layer could not inspect publication, so it threw the fail-closed block at every subsequent stop. That throw is the re-arm driver behind `item:359`, `item:443` and `item:565`: the agent had already parked the landing (`item:358`\u2026 (truncated, use `get_issue` for full description)"
+ },
+ {
+  "id": "ZYS-14826",
+  "title": "Refuse to re-block a stop whose blocking-condition digest is unchanged in hook-runtime",
+  "createdAt": "2026-12-23T00:48:54.292Z",
+  "status": "Ready for Development",
+  "statusType": "unstarted",
+  "project": "AI Harness Code Efficiency",
+  "labels": [
+   "Bug"
+  ],
+  "team": "Zysys",
+  "updatedAt": "2026-12-23T00:49:35.491Z",
+  "completedAt": null,
+  "canceledAt": null,
+  "description": "## Problem\n\nIn session `omp:01a233fa-038f-7007-94ce-a9ce13ea7c9e` (2026-12-01, items 1-581, `~/.omp/agent/threads/learn_from_transcript-b63db631538d9cf7-t0.jsonl`) a stop-time layer re-blocked one unchanged, externally-caused condition on every turn: **33 of 36 turns** were stop-hook continuations carrying **6,567 s** of the session's 8,674 s active wall-time. The agent parked the landing on the resolver failure (`item:358`), the very next stop \u2026 (truncated, use `get_issue` for full description)"
+ },
+ {
+  "id": "ZYS-14825",
+  "title": "Cron <root@srv1> mountpoint /backups && perl /scripts/backup.pl 2>&1 >/dev/null",
+  "createdAt": "2026-12-23T00:00:12.070Z",
+  "status": "Unreviewed",
+  "statusType": "backlog",
+  "project": null,
+  "labels": [],
+  "team": "Zysys",
+  "updatedAt": "2026-12-23T00:00:12.070Z",
+  "completedAt": null,
+  "canceledAt": null,
+  "description": "/backups is a mountpoint"
+ },
+ {
+  "id": "ZYS-14824",
+  "title": "Cron <root@srv1> mountpoint /backups && find /backups/sql_backups -mtime +10 -exec /bin/rm {} \\;",
+  "createdAt": "2026-12-23T00:00:05.486Z",
+  "status": "Unreviewed",
+  "statusType": "backlog",
+  "project": null,
+  "labels": [],
+  "team": "Zysys",
+  "updatedAt": "2026-12-23T00:00:05.486Z",
+  "completedAt": null,
+  "canceledAt": null,
+  "description": "/backups is a mountpoint"
+ },
+ {
+  "id": "ZYS-14823",
+  "title": "[fork-build:oh-my-pi:Merge:local/explicit-resume-lookup] oh-my-pi fork build is red at Merge",
+  "createdAt": "2026-12-22T23:51:30.285Z",
+  "status": "Ready for Development",
+  "statusType": "unstarted",
+  "project": null,
+  "labels": [
+   "Cloud",
+   "Bug"
+  ],
+  "team": "Zysys",
+  "updatedAt": "2026-12-23T00:52:05.724Z",
+  "completedAt": null,
+  "canceledAt": null,
+  "description": "## Problem\n\nThe `fork.yml` build of `zachbornheimer/oh-my-pi` is red at `release / Merge` for topic `local/explicit-resume-lookup`. Run [51200334284](<https://github.com/zachbornheimer/oh-my-pi/actions/runs/51200334284>) (branch `fork`, commit `b51c1d682c3d239b0fbb76edb36baddf04ba9596`, event `push`, 2026-12-22T23:42Z) cleared `release / Fast-forward the mirror` and stopped here:\n\n```\nAssembly conflict :: local/explicit-resume-lookup conflicts w\u2026 (truncated, use `get_issue` for full description)"
+ }
+]

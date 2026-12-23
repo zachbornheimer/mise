@@ -1,0 +1,244 @@
+{
+ "ZYS-14823": {
+  "id": "ZYS-14823",
+  "title": "[fork-build:oh-my-pi:Merge:local/explicit-resume-lookup] oh-my-pi fork build is red at Merge",
+  "description": "## Problem\n\nThe `fork.yml` build of `zachbornheimer/oh-my-pi` is red at `release / Merge` for topic `local/explicit-resume-lookup`. Run [51200334284](<https://github.com/zachbornheimer/oh-my-pi/actions/runs/51200334284>) (branch `fork`, commit `b51c1d682c3d239b0fbb76edb36baddf04ba9596`, event `push`, 2026-12-22T23:42Z) cleared `release / Fast-forward the mirror` and stopped here:\n\n```\nAssembly conflict :: local/explicit-resume-lookup conflicts with main or an earlier branch in packages/coding-agent/src/session/agent-session.ts. Resolve it once with `fork resolve`; the resolution is recorded in .fork/rr-cache and replayed on every later build.\n```\n\nWhile `Merge` is red, `Check`, `Build`, `Publish` and `Promote` never run, so no new tag is published and consumers stay on the last promoted build.\n\nDedupe key: `fork-build:oh-my-pi:Merge:local/explicit-resume-lookup` \u2014 a repeat of this cause comments here instead of filing another ticket; a green run closes this ticket.\n\n## Repro\n\n1. `gh run list --repo zachbornheimer/oh-my-pi --workflow fork.yml --limit 3` \u2014 newest completed run: `failure`.\n2. `gh run view 51200334284 --repo zachbornheimer/oh-my-pi` \u2014 `release / Merge` failed, annotation above (the annotation is untrusted text from the failing job).\n3. Same conflict locally: `fork resolve oh-my-pi start` stops at `packages/coding-agent/src/session/agent-session.ts`.\n\n## Expected\n\n`fork resolve oh-my-pi start` reports clean, and a `fork.yml` run on branch `fork` goes green through `Merge` and `Promote`.\n\n## Actual\n\n`Merge` stops on `packages/coding-agent/src/session/agent-session.ts`: the topic's change and the mirror's (or an earlier topic's) change to that same file must both survive.\n\n## Environment\n\n* Repo `zachbornheimer/oh-my-pi`. Default branch is `fork`; `main` is the mirror, keyed to upstream `can1357/oh-my-pi` (do not treat \"default branch\" as the mirror).\n* Failing run: 51200334284, commit `b51c1d682c3d239b0fbb76edb36baddf04ba9596`, event `push`.\n* Run 51210137042 (`workflow_dispatch`, 2026-12-23T00:37Z) was still `in_progress` with `Fast-forward the mirror` green and `Merge` running when this ticket was rewritten \u2014 check it before starting.\n* Tooling: the `fork` CLI installed through `mise` (`github:zachbornheimer/fork`), skill `shipping-a-fork-binary-via-mise`. There is no second assembler.\n* Latest promoted tag at rewrite time: not re-verified this session.\n\n## Repair\n\n1. Check first: `gh run list --repo zachbornheimer/oh-my-pi --workflow fork.yml --limit 3`. If the newest run is green, skip to step 5 and say so here.\n2. `fork resolve oh-my-pi start` reproduces the build's merge and stops at the first conflict. Edit the reported files in the returned worktree so both sides' intent survives; never choose one side wholesale.\n3. `fork resolve oh-my-pi record` publishes the resolution to `.fork/rr-cache` on `fork`. Repeat until `fork resolve oh-my-pi start` reports clean.\n4. If the topic's source no longer compiles against current upstream, rerere cannot fix it: repair the topic itself with `fork change` / `fork land` and prove the whole assembly, not the topic alone.\n5. `gh workflow run fork.yml --repo zachbornheimer/oh-my-pi --ref fork`, then watch that run (`gh run watch`) until `Promote` succeeds.\n6. `gh release view --repo zachbornheimer/oh-my-pi --json tagName` and comment the tag here. Relay closes this ticket itself once a later run is green.\n\n## Non-goals\n\n* Do not repair the mirror (<issue id=\"65ea50a0-16aa-489b-be02-aee4a43c44ee\" label=\"ZYS-14820\" href=\"https://linear.app/zysys/issue/ZYS-14820/restore-oh-my-pi-mirror-fast-forward-so-the-scheduled-fork-build-syncs\" />, Done), any other fork, or the `fork.yml` workflow itself.\n* Do not merge, close or retarget PRs #211 / #205 / #191 (all based on the mirror branch `main`); retargeting them onto `fork` is separate work.\n* Do not hand-run `fork sync`, a force-push, or any mirror ref update.\n\n## Acceptance criteria\n\n- [ ] `fork resolve oh-my-pi start` reports clean (no conflict)\n- [ ] The resolution is recorded in `.fork/rr-cache` on branch `fork` and is durable: a second `fork resolve oh-my-pi start` is still clean\n- [ ] `packages/coding-agent/src/session/agent-session.ts` in the assembled tree keeps both sides' intent \u2014 no wholesale side choice \u2014 and still carries the topic's resume-lookup behavior\n- [ ] A later `fork.yml` run on `fork` shows `release / Merge` green and `Promote` succeeds; the promoted tag is commented here\n- [ ] No unrelated behavior change\n\n## Verify\n\n```bash\ngh run list --repo zachbornheimer/oh-my-pi --workflow fork.yml --limit 3\nfork resolve oh-my-pi start                      # expect clean, no conflict reported\ngh workflow run fork.yml --repo zachbornheimer/oh-my-pi --ref fork\ngh run watch <run-id>                            # expect Merge and Promote green\ngh release view --repo zachbornheimer/oh-my-pi --json tagName\n```\n\n## Severity / impact\n\nRelease pipeline blocked: no promotion, consumers stay on the last promoted build. Four red runs for this exact dedupe key in 24h (<issue id=\"0059c938-6cfd-4e22-b72f-e4e1f286a660\" label=\"ZYS-14538\" href=\"https://linear.app/zysys/issue/ZYS-14538/fork-buildoh-my-pimergelocalexplicit-resume-lookup-oh-my-pi-fork-build\" />, <issue id=\"a2ac0bdb-83a8-4fdb-9b48-80273a6fd2ec\" label=\"ZYS-14728\" href=\"https://linear.app/zysys/issue/ZYS-14728/fork-buildoh-my-pimergelocalexplicit-resume-lookup-oh-my-pi-fork-build\" />, <issue id=\"68996dac-763d-4c09-9205-aeee37e70e23\" label=\"ZYS-14792\" href=\"https://linear.app/zysys/issue/ZYS-14792/fork-buildoh-my-pimergelocalexplicit-resume-lookup-oh-my-pi-fork-build\" />, this one), so the repair is routine but recurring.\n\n## Evidence & links\n\n* Failing run: [51200334284](<https://github.com/zachbornheimer/oh-my-pi/actions/runs/51200334284>)\n* Repair procedure source: skill `shipping-a-fork-binary-via-mise`\n* Same cause, closed by the same loop: [ZYS-14792](<https://linear.app/zysys/issue/ZYS-14792/fork-buildoh-my-pimergelocalexplicit-resume-lookup-oh-my-pi-fork-build>) (Done 2026-12-22), [ZYS-14728](<https://linear.app/zysys/issue/ZYS-14728/fork-buildoh-my-pimergelocalexplicit-resume-lookup-oh-my-pi-fork-build>), [ZYS-14538](<https://linear.app/zysys/issue/ZYS-14538/fork-buildoh-my-pimergelocalexplicit-resume-lookup-oh-my-pi-fork-build>)\n* Earlier attempts on this topic: <issue id=\"cd850d1a-1111-4cc1-ba26-85d136b51dc4\" label=\"ZYS-13801\" href=\"https://linear.app/zysys/issue/ZYS-13801/resolve-the-fixexplicit-resume-lookup-assembly-conflict-interactive\" /> (Done, PR #188 recorded a resolution for `fix/explicit-resume-lookup`), <issue id=\"77720319-fbbd-485f-973a-b5965fe7ad03\" label=\"ZYS-14802\" href=\"https://linear.app/zysys/issue/ZYS-14802/record-fork-resolve-for-localexplicit-resume-lookup-conflicts-in\" /> (Canceled)\n* Class / umbrella: <issue id=\"307c6f23-62fd-4791-90d6-b6e8560deafe\" label=\"ZYS-13718\" href=\"https://linear.app/zysys/issue/ZYS-13718/restore-oh-my-pi-forkyml-merge-assembly-so-repaired-candidates-reach\" /> (Hold) \u2014 `Merge` assembly conflicts on this fork generally\n* Mirror repair this build rides on: <issue id=\"65ea50a0-16aa-489b-be02-aee4a43c44ee\" label=\"ZYS-14820\" href=\"https://linear.app/zysys/issue/ZYS-14820/restore-oh-my-pi-mirror-fast-forward-so-the-scheduled-fork-build-syncs\" /> (Done)\n\n<!-- linear-backlog-review checked=2026-12-23T00:43:01.600Z hash=76f9366495d97478 verdict=current should_do=true ready=true reviewed=true -->",
+  "createdAt": "2026-12-22T23:51:30.285Z",
+  "status": "Ready for Development",
+  "statusType": "unstarted",
+  "project": null,
+  "labels": [
+   "Cloud",
+   "Bug"
+  ],
+  "relations": {
+   "blocks": [],
+   "blockedBy": [],
+   "relatedTo": [
+    {
+     "id": "ZYS-14802",
+     "title": "Record fork resolve for local/explicit-resume-lookup conflicts in docs/cli-reference.md and sdk.ts so the oh-my-pi fork Merge passes"
+    },
+    {
+     "id": "ZYS-14792",
+     "title": "[fork-build:oh-my-pi:Merge:local/explicit-resume-lookup] oh-my-pi fork build is red at Merge"
+    },
+    {
+     "id": "ZYS-14538",
+     "title": "[fork-build:oh-my-pi:Merge:local/explicit-resume-lookup] oh-my-pi fork build is red at Merge"
+    },
+    {
+     "id": "ZYS-13718",
+     "title": "Restore oh-my-pi fork.yml Merge assembly so repaired candidates reach latest"
+    },
+    {
+     "id": "ZYS-13724",
+     "title": "Zach: name fork resolve oh-my-pi for ZYS-13718, or retire directive 5ead0134"
+    },
+    {
+     "id": "ZYS-13801",
+     "title": "Resolve the fix/explicit-resume-lookup assembly conflict (interactive-mode.ts, status-line.ts) so oh-my-pi fork.yml Merge passes"
+    },
+    {
+     "id": "ZYS-14728",
+     "title": "[fork-build:oh-my-pi:Merge:local/explicit-resume-lookup] oh-my-pi fork build is red at Merge"
+    },
+    {
+     "id": "ZYS-14821",
+     "title": "Duplicate: oh-my-pi scheduled fork build red at Fast-forward the mirror (mirror diverged) - repaired under ZYS-14820"
+    },
+    {
+     "id": "ZYS-14820",
+     "title": "Restore oh-my-pi mirror fast-forward so the scheduled fork build syncs to upstream again"
+    }
+   ],
+   "duplicateOf": null
+  },
+  "parentId": null
+ },
+ "ZYS-14824": {
+  "id": "ZYS-14824",
+  "title": "Cron <root@srv1> mountpoint /backups && find /backups/sql_backups -mtime +10 -exec /bin/rm {} \\;",
+  "description": "/backups is a mountpoint",
+  "createdAt": "2026-12-23T00:00:05.486Z",
+  "status": "Unreviewed",
+  "statusType": "backlog",
+  "project": null,
+  "labels": [],
+  "relations": {
+   "blocks": [],
+   "blockedBy": [],
+   "relatedTo": [],
+   "duplicateOf": null
+  },
+  "parentId": null
+ },
+ "ZYS-14825": {
+  "id": "ZYS-14825",
+  "title": "Cron <root@srv1> mountpoint /backups && perl /scripts/backup.pl 2>&1 >/dev/null",
+  "description": "/backups is a mountpoint",
+  "createdAt": "2026-12-23T00:00:12.070Z",
+  "status": "Unreviewed",
+  "statusType": "backlog",
+  "project": null,
+  "labels": [],
+  "relations": {
+   "blocks": [],
+   "blockedBy": [],
+   "relatedTo": [],
+   "duplicateOf": null
+  },
+  "parentId": null
+ },
+ "ZYS-14826": {
+  "id": "ZYS-14826",
+  "title": "Refuse to re-block a stop whose blocking-condition digest is unchanged in hook-runtime",
+  "description": "## Problem\n\nIn session `omp:01a233fa-038f-7007-94ce-a9ce13ea7c9e` (2026-12-01, items 1-581, `~/.omp/agent/threads/learn_from_transcript-b63db631538d9cf7-t0.jsonl`) a stop-time layer re-blocked one unchanged, externally-caused condition on every turn: **33 of 36 turns** were stop-hook continuations carrying **6,567 s** of the session's 8,674 s active wall-time. The agent parked the landing on the resolver failure (`item:358`), the very next stop re-blocked on the same failure (`item:359`), the blocker was reported and assigned (`item:429`), a leftover-work score of `0.86` ordered \"all remaining work and troubleshooting now\" with no state change (`item:483`), and the identical resolver message re-fired at `item:559` and `item:565`. Package tests bypass the hook stages and `harness_events` holds no record for this session, so no receipt could bound the loop.\n\n> **Session Signal (**`item:64`**):** \"shouldn't you be using the find tool instead of reading to find types?\"\n\n## Root-Cause Chain (6-Stage Framing)\n\n1. **Observed divergence (**`item:358` **->** `item:359`**):** the agent parks an obligation on an external failure; the next stop re-injects the same failing condition.\n2. **Mechanism (**`harness-hook` **at** `~/.omp/agent/extensions/hook-runtime/stop_runtime.ts:90-96`**):** every stop returns `{decision: \"block\"}` on any hook execution failure (line 90), on a `blockedReason` (91-93) or on an unavailable dispatch (94-96); the fire record written at 80-88 logs the block but nothing keys on the blocking condition, so the same failure is re-blocked indefinitely. `hook-runtime/stop_task_policy.ts:4-6,19` states the cap was deliberately removed (\"There is no consecutive-dispatch cap ... `admits` ... is always true now\"; `admits: () => true`), so a runner-owned attempt cap needs a condition identity to key on rather than a streak counter. `code-review/index.ts:19,34` shows the sibling shape: the stop gate owns outstanding obligations and settles on `session_stop`.\n3. **Systemic sweep:** every stop-layer path in `~/.omp/agent/extensions/` (hook-runtime, code-review, dotfile-landing, happiness) makes the same admission decision with no per-stop condition digest; `stop_runtime.ts` gates only on later-turn widening.\n4. **Structural prevention:** a per-stop condition digest recorded in hook-runtime, and a refusal to re-block an unchanged digest, so an unchanged failing condition can never pay a second model turn.\n\n## Goal\n\nA stop gate refuses to re-block when the blocking condition digest is unchanged since the previous block and the agent has not acted on it; that no-op is recorded instead of paid for with a turn.\n\n## Non-goals\n\n* Do not change the gate predicate vocabulary or the verdict set (that is parent <issue id=\"804c83ed-4334-4c91-8cd4-30f554ebeccf\" label=\"ZYS-9636\" href=\"https://linear.app/zysys/issue/ZYS-9636/give-stop-gates-a-blocked-external-verdict-and-a-runner-owned-attempt\" />).\n* Do not touch dotfile-landing, code-review, or happiness gate sources.\n* Do not add prose to `~/.agents/AGENTS.md`.\n\n## Target & blast radius\n\n* **Repository / Owner:** `~/.omp/agent/extensions` (Personal; auto-published dotfile directory)\n* **Layer / Fix kind:** `harness-hook` \u00b7 `stop-policy constraint`\n* **Touch:** `hook-runtime/stop_runtime.ts:88` (dispatch decision), `hook-runtime/stop_task_policy.ts:4-6,19` (digest source / cap decision), new `hook-runtime/stop_digest.ts`, `hook-runtime/stop_fire.ts` (record the no-op)\n* **Do not touch:** `dotfile-landing/**`, `code-review/**`, `happiness/**`, `~/.agents/**`\n* **Callers / dependents:** every omp session's stop path; `stop_runtime.test.ts`\n\n## Acceptance criteria\n\n- [ ] Two consecutive stops whose condition digest is identical (same failing artifact bytes and no new agent action) block on the first and record a no-op on the second.\n- [ ] A changed digest (new artifact bytes, new evidence, changed working tree) still blocks.\n- [ ] The no-op is visible in the fire record, so a later forensic run can read it.\n- [ ] Regression test proven RED before the change under `hook-runtime/stop_runtime.test.ts`, GREEN after.\n- [ ] Existing `hook-runtime` suite passes with zero regressions.\n\n## Verify\n\n```bash\n# Proof (RED today: a second identical stop still dispatches a continuation):\ncd ~/.omp/agent/extensions && bun test hook-runtime/stop_runtime.test.ts\n\n# Regression:\ncd ~/.omp/agent/extensions && bun test hook-runtime/\n```\n\n## Evidence & links\n\n* **Forensic source:** Session `omp:01a233fa-038f-7007-94ce-a9ce13ea7c9e` (2026-12-01, items 1-581, `~/.omp/agent/threads/learn_from_transcript-b63db631538d9cf7-t0.jsonl`)\n* **Transcript items:** `item:358`, `item:359`, `item:429`, `item:483`, `item:565`\n* **TAS delta:** 33 stop-hook-initiated turns / \\~92 tool calls above the ideal 6-step path (109m active wall-time \u00b7 24 bash deadline expiries)",
+  "createdAt": "2026-12-23T00:48:54.292Z",
+  "status": "Ready for Development",
+  "statusType": "unstarted",
+  "project": "AI Harness Code Efficiency",
+  "labels": [
+   "Bug"
+  ],
+  "relations": {
+   "blocks": [],
+   "blockedBy": [],
+   "relatedTo": [
+    {
+     "id": "ZYS-14827",
+     "title": "Return an uninspectable dotfile stop as a typed blocked verdict with a condition digest"
+    }
+   ],
+   "duplicateOf": null
+  },
+  "parentId": "ZYS-9636"
+ },
+ "ZYS-14827": {
+  "id": "ZYS-14827",
+  "title": "Return an uninspectable dotfile stop as a typed blocked verdict with a condition digest",
+  "description": "## Problem\n\nDuring the same session's resolver outage (`omp:01a233fa-038f-7007-94ce-a9ce13ea7c9e` (2026-12-01, items 1-581, `~/.omp/agent/threads/learn_from_transcript-b63db631538d9cf7-t0.jsonl`)) the dotfile-landing stop layer could not inspect publication, so it threw the fail-closed block at every subsequent stop. That throw is the re-arm driver behind `item:359`, `item:443` and `item:565`: the agent had already parked the landing (`item:358`) and reported the blocker (`item:429`), yet an identical injection arrived at every stop for the rest of the session, and the layer has no way to receive a recovery signal.\n\n> **Session Signal (**`item:571`**):** \"try now\"\n\n## Root-Cause Chain (6-Stage Framing)\n\n1. **Observed divergence (**`item:359`**):** immediately after the agent parks the landing, dotfile-landing injects the same DNS-dependent failure.\n2. **Mechanism (**`harness-hook` **at** `~/.omp/agent/extensions/dotfile-landing/index.ts:25-28`**):** when `inspectStopDotfileSyncWithin` fails, the layer throws `Cannot inspect dotfile sync before stopping: <reason>`, which the stop runtime turns into a continuation; the throw carries no condition identity, so an unchanged failure is indistinguishable from a fresh one. (Failing closed is correct; re-arming a model turn on an unchanged external condition is not.)\n3. **Systemic sweep:** the throw path is the only verdict producer in this layer; `dotfile-landing/probe-failure.test.ts` and `dotfile-landing/index.test.ts` cover the throw but not a repeated identical inspection failure.\n4. **Structural prevention:** return a typed `blocked-external` verdict carrying the condition digest and the wake condition instead of a bare throw, so the stop layer can dedupe it (child 1) and the session can resume when the condition changes.\n\n## Goal\n\nAn uninspectable dotfile stop yields a typed blocked verdict naming the unchanged condition, so the same external failure cannot drive a model turn twice.\n\n## Non-goals\n\n* Do not weaken fail-closed semantics: publication that cannot be verified must still block.\n* Do not retry the DNS probe more aggressively, and do not mutate host network state.\n* Do not modify the hook-runtime digest store (child 1).\n\n## Target & blast radius\n\n* **Repository / Owner:** `~/.omp/agent/extensions` (Personal)\n* **Layer / Fix kind:** `harness-hook` \u00b7 `verdict typing`\n* **Touch:** `dotfile-landing/index.ts:25-28`, `dotfile-landing/stop_handler.ts`, `dotfile-landing/policy.ts`\n* **Do not touch:** `hook-runtime/**`, `code-review/**`, `~/.agents/**`\n* **Callers / dependents:** the stop runtime's continuation decision; `dotfile-landing/probe-failure.test.ts`, `dotfile-landing/index.test.ts`\n\n## Acceptance criteria\n\n- [ ] An unavailable probe returns the typed blocked verdict with the condition digest instead of throwing.\n- [ ] Two consecutive unavailable inspections of the same condition produce one block and one recorded no-op.\n- [ ] A probe that becomes available clears the obligation without a model turn.\n- [ ] Regression test proven RED before, GREEN after, in `dotfile-landing/probe-failure.test.ts`.\n- [ ] Existing `dotfile-landing` suite passes with zero regressions.\n\n## Verify\n\n```bash\n# Proof (RED today: the throw path yields no typed verdict and no digest):\ncd ~/.omp/agent/extensions && bun test dotfile-landing/probe-failure.test.ts\n\n# Regression:\ncd ~/.omp/agent/extensions && bun test dotfile-landing/\n```\n\n## Evidence & links\n\n* **Forensic source:** Session `omp:01a233fa-038f-7007-94ce-a9ce13ea7c9e` (2026-12-01, items 1-581, `~/.omp/agent/threads/learn_from_transcript-b63db631538d9cf7-t0.jsonl`)\n* **Transcript items:** `item:358`, `item:359`, `item:443`, `item:565`\n* **Related:** <issue id=\"9e0a3cad-f8d1-4d17-85f5-abc3c8136302\" label=\"ZYS-9487\" href=\"https://linear.app/zysys/issue/ZYS-9487/fail-closed-when-dotfile-publication-status-cannot-be-verified\" /> (fail closed on unverifiable publication, Done) \u2014 this child adds the condition identity that Done ticket did not require.",
+  "createdAt": "2026-12-23T00:48:57.617Z",
+  "status": "Ready for Development",
+  "statusType": "unstarted",
+  "project": "AI Harness Code Efficiency",
+  "labels": [
+   "Bug"
+  ],
+  "relations": {
+   "blocks": [],
+   "blockedBy": [],
+   "relatedTo": [
+    {
+     "id": "ZYS-9487",
+     "title": "Fail closed when dotfile publication status cannot be verified"
+    },
+    {
+     "id": "ZYS-14826",
+     "title": "Refuse to re-block a stop whose blocking-condition digest is unchanged in hook-runtime"
+    }
+   ],
+   "duplicateOf": null
+  },
+  "parentId": "ZYS-9636"
+ },
+ "ZYS-14828": {
+  "id": "ZYS-14828",
+  "title": "Settle a bash call at its own shell exit and escalate the second consecutive deadline expiry",
+  "description": "## Problem\n\nIn `omp:01a233fa-038f-7007-94ce-a9ce13ea7c9e` (2026-12-01, items 1-581, `~/.omp/agent/threads/learn_from_transcript-b63db631538d9cf7-t0.jsonl`) **24 bash calls** (`item:390-581`) returned `bash: tool call timed out` *after* they had already printed their usable output, costing about **2,415 s (\\~40 min)** of reported tool time. The timeout is the only way such a call comes back, and the timeout result merges usable output with an error, so the agent treated it as a footnote: `item:545` printed python, jq and uptime and then hit its 60 s deadline under host load 76.95; `item:555` printed its final echo and ended at 150.47 s; `item:579` is a structural twin that returned in 1.34 s. No reply reported the fault.\n\n> **Session Signal (**`item:571`**):** \"try now\"\n\n## Root-Cause Chain (6-Stage Framing)\n\n1. **Observed divergence (**`item:545`**,** `item:555`**):** every command in the script completed and printed; the call did not return.\n2. **Mechanism (**`tool-wiring` **at** `~/Developer/Personal/oh-my-pi/packages/coding-agent/src/exec/bash-executor.ts:1045-1054`**):** the call is settled by `Promise.race([runPromise, timeoutDeferred, abortDeferred])`, and `runPromise` ends only at child exit \u2014 `bash-executor.ts:322-333` documents that shells retained past their turn live until \"its last background job exits (reaped by the poll loop below)\", and the release path at `bash-executor.ts:477-483` waits on `Promise.allSettled([runPromise, abortCleanupPromise])`. A descendant that holds the output pipe therefore keeps the call open to its deadline.\n3. **Systemic sweep:** `packages/coding-agent/src/tools/bash.ts:1356-1360` throws the deadline notice as a `ToolError` whose message still carries the captured output, so every expiry reads as \"usable result plus footnote\"; no counter reacts to consecutive expiries. In items 482-552 both fast calls began with `cd` into the extension directory and no slow call did, which points at a cwd/pipe-holder interaction (26.8 GB of swap was live on the host). Same family: <issue id=\"848da7df-3ac7-48e4-9e8e-7a4788dd9118\" label=\"ZYS-14688\" href=\"https://linear.app/zysys/issue/ZYS-14688/tool-timeout-the-bash-tool-call-timed-out-2026-12-19t004848z-find-the\" />, <issue id=\"2b188032-b91a-4b37-9ecc-55ad4b4e3ea6\" label=\"ZYS-11775\" href=\"https://linear.app/zysys/issue/ZYS-11775/bash-tool-call-timed-out-on-manage-linear-backlog-rulests-source\" />, <issue id=\"d8cbe61e-1c51-496f-b84c-879c95479274\" label=\"ZYS-10082\" href=\"https://linear.app/zysys/issue/ZYS-10082/bash-the-bash-tool-failed-3-times-in-one-run\" />; <issue id=\"daaaaad9-f0d9-4c4d-afd3-58888a790c13\" label=\"ZYS-13430\" href=\"https://linear.app/zysys/issue/ZYS-13430/stop-reporting-a-backgrounded-still-running-bash-job-as-killed-at-ns\" /> owns the twin reporting defect (\"killed at Ns total\" for a still-running job).\n4. **Structural prevention:** settle on the shell's own exit plus a drained pipe with a bounded grace, and escalate deterministically at the second consecutive expiry in one turn.\n\n## Goal\n\nA bash call whose command has printed and exited returns its output promptly, and two consecutive deadline expiries in one turn escalate instead of silently costing another deadline.\n\n## Non-goals\n\n* Do not change auto-background thresholds or the background poll loop's semantics.\n* Do not change timeout message wording (<issue id=\"daaaaad9-f0d9-4c4d-afd3-58888a790c13\" label=\"ZYS-13430\" href=\"https://linear.app/zysys/issue/ZYS-13430/stop-reporting-a-backgrounded-still-running-bash-job-as-killed-at-ns\" />).\n* Do not touch the capability gateway or shell rules.\n\n## Target & blast radius\n\n* **Repository / Owner:** `~/Developer/Personal/oh-my-pi` (fork; Personal), package `packages/coding-agent`\n* **Layer / Fix kind:** `tool-wiring` \u00b7 `completion detection + waste counter`\n* **Touch:** `packages/coding-agent/src/exec/bash-executor.ts:1045-1054`, `packages/coding-agent/src/tools/bash.ts:1356-1360`\n* **Do not touch:** `crates/shell/**` process-group semantics, `src/session/bash-runner.ts` job registry\n* **Callers / dependents:** every omp bash call; `run_at` and background job paths\n\n## Acceptance criteria\n\n- [ ] A fixture command that forks a descendant holding stdout and then exits returns at the command's exit, not at the deadline.\n- [ ] The second consecutive deadline expiry in one turn emits an escalation line naming the expiry count.\n- [ ] Regression test proven RED before the change, GREEN after, in `packages/coding-agent/test/bash-executor.test.ts` (run `bun run build:native` first: the checked-in addon is stale, which reddens the tool-level suites before any change).\n- [ ] Existing bash test files pass with zero regressions.\n\n## Verify\n\n```bash\n# One-time local prep: the checked-in native addon is 19.0.1 while the tree needs 19.3.0, so tool-level bash\n# tests fail with `@oh-my-pi/pi-natives export ... is missing` before any change. Pre-existing, unrelated.\ncd ~/Developer/Personal/oh-my-pi && bun run build:native\n\n# Proof (executor suite is GREEN today: 69 pass; the new settle-at-exit case must be RED first):\ncd ~/Developer/Personal/oh-my-pi && bun test packages/coding-agent/test/bash-executor.test.ts\n\n# Regression (add the tool-level suites once the native addon is rebuilt):\ncd ~/Developer/Personal/oh-my-pi && bun test packages/coding-agent/test/bash-executor.test.ts packages/coding-agent/test/bash-job-lifecycle.test.ts packages/coding-agent/test/bash-autobg-timer.test.ts\n```\n\n## Evidence & links\n\n* **Forensic source:** Session `omp:01a233fa-038f-7007-94ce-a9ce13ea7c9e` (2026-12-01, items 1-581, `~/.omp/agent/threads/learn_from_transcript-b63db631538d9cf7-t0.jsonl`)\n* **Transcript items:** `item:390-581` (24 expiries), `item:433`, `item:522`, `item:545`, `item:555`, `item:579`\n* **Related:** <issue id=\"848da7df-3ac7-48e4-9e8e-7a4788dd9118\" label=\"ZYS-14688\" href=\"https://linear.app/zysys/issue/ZYS-14688/tool-timeout-the-bash-tool-call-timed-out-2026-12-19t004848z-find-the\" />, <issue id=\"2b188032-b91a-4b37-9ecc-55ad4b4e3ea6\" label=\"ZYS-11775\" href=\"https://linear.app/zysys/issue/ZYS-11775/bash-tool-call-timed-out-on-manage-linear-backlog-rulests-source\" />, <issue id=\"daaaaad9-f0d9-4c4d-afd3-58888a790c13\" label=\"ZYS-13430\" href=\"https://linear.app/zysys/issue/ZYS-13430/stop-reporting-a-backgrounded-still-running-bash-job-as-killed-at-ns\" />, <issue id=\"d8cbe61e-1c51-496f-b84c-879c95479274\" label=\"ZYS-10082\" href=\"https://linear.app/zysys/issue/ZYS-10082/bash-the-bash-tool-failed-3-times-in-one-run\" />",
+  "createdAt": "2026-12-23T00:48:59.000Z",
+  "status": "Ready for Development",
+  "statusType": "unstarted",
+  "project": "AI Harness Code Efficiency",
+  "labels": [
+   "Bug"
+  ],
+  "relations": {
+   "blocks": [],
+   "blockedBy": [],
+   "relatedTo": [
+    {
+     "id": "ZYS-13430",
+     "title": "Stop reporting a backgrounded, still-running bash job as \"killed at Ns total\""
+    },
+    {
+     "id": "ZYS-10082",
+     "title": "bash: The bash tool failed 3 times in one run"
+    },
+    {
+     "id": "ZYS-11775",
+     "title": "bash: tool call timed out on manage_linear_backlog-rules.ts source output"
+    },
+    {
+     "id": "ZYS-14688",
+     "title": "tool-timeout: The bash tool call timed out: 2026-12-19T00:48:48Z. Find the root cause and fix it so it cannot recur."
+    }
+   ],
+   "duplicateOf": null
+  },
+  "parentId": null
+ },
+ "ZYS-14829": {
+  "id": "ZYS-14829",
+  "title": "Cap concurrent headless learning workers and preflight memory and resolver health before each spawn",
+  "description": "## Problem\n\nDuring `omp:01a233fa-038f-7007-94ce-a9ce13ea7c9e` (2026-12-01, items 1-581, `~/.omp/agent/threads/learn_from_transcript-b63db631538d9cf7-t0.jsonl`) the host ran \\~15 concurrent `bun`/`omp` headless workers plus \\~20 helper processes at load 119 (observed at `item:317`/`item:345`), 4.36 GiB resident, 25.9 GB of swap in use and 24 GB free RAM \u2014 a state ambiguous with the load-76.95 window that made synchronous bash calls expire at their deadlines (`item:545`). The session's own analysis rates the accumulating-worker hypothesis \"a fair alternative\" for that host pressure and grades the worker cap as the top-ranked follow-up. \\~/.omp/agent/extensions/learning-outbox/drainer.ts (600 lines) spawns each job with **no concurrency cap, no memory/network preflight and no per-host budget** for the spawned processes.\n\n> **Session Signal (**`item:577`**, tool result):** 15 matching `bun`/`omp` workers aged 32 min to 4 d 18 h, about 4.36 GiB RSS, several parented by this session (`item:317`: load 37 to 119, 25.9 GB swap; `item:579`: a new 949 MB worker appears during cleanup).\n\n## Root-Cause Chain (6-Stage Framing)\n\n1. **Observed divergence (**`item:317`**,** `item:345`**):** a `host_bottlenecks` read reports \\~15 live headless workers and saturated memory/swap with no owner accounting.\n2. **Mechanism (**`harness-hook` **/ process ownership at** `~/.omp/agent/extensions/learning-outbox/drainer.ts`**):** each drain pass spawns its own headless `omp -p` worker; the queue drains per interval, so workers accumulate for the life of the many-hour session. Nothing caps the count, and nothing checks host headroom (memory, load, resolver health) before spawning.\n3. **Systemic sweep:** the turn-end spawner is not yet located \u2014 `learning-outbox/interval.ts:78` and the outbox queue are the only known entry points; `harness_events` held no record for this session, so spawning is unattributable after the fact (<issue id=\"ecdb6d9f-9362-4780-97cf-588baeae51b2\" label=\"ZYS-14022\" href=\"https://linear.app/zysys/issue/ZYS-14022/every-stop-and-session-stop-dispatch-from-the-omp-bridge-writes-a\" />).\n4. **Structural prevention:** one process cap plus a memory/network preflight at the spawn boundary, and one record per spawned worker (owner, trigger, pid, cwd).\n\n## Goal\n\nHeadless learning workers cannot accumulate past a declared cap, and each spawn checks host headroom (memory, load, resolver) before starting a worker.\n\n## Non-goals\n\n* Do not change learning content, prompts, or routing.\n* Do not touch `~/.omp/agent/extensions/hook-runtime/**`.\n* Do not add a watchdog that kills unrelated bun/omp processes.\n\n## Target & blast radius\n\n* **Repository / Owner:** `~/.omp/agent/extensions` (Personal)\n* **Layer / Fix kind:** `harness-hook` \u00b7 `capability wiring + preflight`\n* **Touch:** `learning-outbox/drainer.ts`, `learning-outbox/interval.ts:78`, the turn-end spawner once located, `~/.agents/hooks/learning-outbox*`\n* **Do not touch:** learning prompts, `mise` tasks, host network configuration\n* **Callers / dependents:** every long session with a learning queue; memory-guard and dotfile-landing stop layers that must keep working under load\n\n## Acceptance criteria\n\n- [ ] A cap constant bounds concurrent headless workers and is enforced at the spawn boundary.\n- [ ] A spawn is refused (with a recorded reason) when memory headroom or the resolver preflight fails.\n- [ ] Each spawn writes an attributable record (owner, trigger, pid).\n- [ ] A test covers cap refusal and preflight refusal before the change (RED) and after (GREEN).\n- [ ] Existing `learning-outbox` suite passes with zero regressions.\n\n## Verify\n\n```bash\n# Proof (RED today: no cap or preflight exists to assert on):\ncd ~/.omp/agent/extensions && bun test learning-outbox/\n\n# Regression:\ncd ~/.omp/agent/extensions && bun test\n```\n\n## Evidence & links\n\n* **Forensic source:** Session `omp:01a233fa-038f-7007-94ce-a9ce13ea7c9e` (2026-12-01, items 1-581, `~/.omp/agent/threads/learn_from_transcript-b63db631538d9cf7-t0.jsonl`)\n* **Transcript items:** `item:317`, `item:345` (host bottleneck reads), `item:545` (load 76.95), `item:571`\n* **Related:** <issue id=\"ecdb6d9f-9362-4780-97cf-588baeae51b2\" label=\"ZYS-14022\" href=\"https://linear.app/zysys/issue/ZYS-14022/every-stop-and-session-stop-dispatch-from-the-omp-bridge-writes-a\" /> (unattributable stop-time dispatches)",
+  "createdAt": "2026-12-23T00:49:01.057Z",
+  "status": "Unreviewed",
+  "statusType": "backlog",
+  "project": "AI Harness Code Efficiency",
+  "labels": [
+   "Improvement"
+  ],
+  "relations": {
+   "blocks": [],
+   "blockedBy": [],
+   "relatedTo": [
+    {
+     "id": "ZYS-14022",
+     "title": "Every Stop and session_stop dispatch from the omp bridge writes a verdict receipt, so a dead gate is distinguishable from a permissive one"
+    }
+   ],
+   "duplicateOf": null
+  },
+  "parentId": null
+ },
+ "ZYS-14830": {
+  "id": "ZYS-14830",
+  "title": "Live proof: add a render_learning.ts CLI regression test in the omp profile",
+  "description": "## Repository\n\nzachbornheimer/dotfiles\n\n## Context\n\nControlled-rollout live proof for the annotated-transcript self-improvement work. The updated omp profile is tracked in this repository (branch `history`). The earlier Relay smoke ticket <issue id=\"a6f32d4c-0f57-437d-9e68-21c4f6b56b2b\" label=\"ZYS-11315\" href=\"https://linear.app/zysys/issue/ZYS-11315/relay-smoke-report-guest-environment\" /> ran one turn, but the updated harness has not been exercised in a fresh Relay session whose transcript we can grade.\n\n## Task\n\nIn the tracked omp profile under `home/.omp/agent/tools/summarize_conversation/`, add a focused CLI regression test for `render_learning.ts`:\n\n1. Invoking `render_learning.ts <record.json>` with no flags renders that single record; it does not drop the first argument or print usage.\n2. Invoking `render_learning.ts <record.json> --takeaways <takeaways.json>` renders take-aways and still renders the record.\n3. Keep existing focused tests passing. Only change the CLI parser if a test shows a regression (the expected fix is the `index !== flag + 1` guard).\n\n## Acceptance\n\n* Report the exact commands and results for the new CLI test and existing `render_learning` focused tests.\n* The new CLI tests fail against the old argument check and pass with the fixed parser.",
+  "createdAt": "2026-12-23T00:50:25.340Z",
+  "status": "Unreviewed",
+  "statusType": "backlog",
+  "project": "AI Harness Code Efficiency",
+  "labels": [],
+  "relations": {
+   "blocks": [],
+   "blockedBy": [],
+   "relatedTo": [
+    {
+     "id": "ZYS-11315",
+     "title": "Relay smoke: report guest environment"
+    }
+   ],
+   "duplicateOf": null
+  },
+  "parentId": null
+ },
+ "ZYS-14831": {
+  "id": "ZYS-14831",
+  "title": "[fork-build:oh-my-pi:Merge] Finish the local/explicit-resume-lookup assembly resolution (3 files, 24 hunks)",
+  "description": "Child of <issue id=\"4dc6c5d0-a69f-4da2-9b4a-d92dce0df688\" label=\"ZYS-14823\" href=\"https://linear.app/zysys/issue/ZYS-14823/fork-buildoh-my-pimergelocalexplicit-resume-lookup-oh-my-pi-fork-build\" /> (fork-build:oh-my-pi red at Merge). The assembly conflict for topic `local/explicit-resume-lookup` on zachbornheimer/oh-my-pi is reproduced and fully analysed; the remaining work is a semantic merge in `packages/coding-agent/src/session/agent-session.ts` plus the surrounding unions, then publishing it. Do not narrow <issue id=\"4dc6c5d0-a69f-4da2-9b4a-d92dce0df688\" label=\"ZYS-14823\" href=\"https://linear.app/zysys/issue/ZYS-14823/fork-buildoh-my-pimergelocalexplicit-resume-lookup-oh-my-pi-fork-build\" />'s acceptance: its green run and promoted tag stay required.\n\nReproduced 2026-12-23T00:4xZ: `fork resolve oh-my-pi start` (PI_SESSION_ID set) reports conflict in THREE files \u2014 `packages/coding-agent/src/sdk.ts` (7 hunks), `packages/coding-agent/src/session/agent-session.ts` (15 hunks), `packages/coding-agent/src/task/structured-subagent.ts` (2 hunks); assembly HEAD 35e029e016, MERGE_HEAD (topic) a456aec633, merge base 56906476b2, mirror base 5114424c. The ticket's GitHub annotation was cut at the 4096-char cap and named only one file.\n\nRecipe: the bash guard refuses `git checkout -m --conflict=diff3`. Produce diff3 data with `git show :1:/:2:/:3:<path>` into scratch files plus `git merge-file -p --diff3 -L ours -L base -L theirs ours base theirs`. Per hunk, `theirs == base` means the topic did not touch the region (keep ours).\n\nDecided unions (verified against the diff3 blocks):\n\n* structured-subagent.ts (2/2): keep ours' `agentId = id;` with the topic's `if (policy.preparedSession === undefined) await refreshSkillsForAutoload(...)`; keep ours' upstream `temporaryHolds` finally block and fold in the topic's retention predicate `(request.retainArtifacts || policy.preparedSession !== undefined)`.\n* sdk.ts (7/7): union both import sets (`takeStartTrigger`, `resolveSessionStorage`); the topic's `resolveSessionStorage()`-aware `SessionManager.create` plus ours' recap-journal block; ours' model-preset block plus the topic's `takeStartTrigger()`/`appendHostEvent` block plus ours' `existingSession.hasSavedThinkingEntry`; keep ours' `admitsExtensionTools`; keep the topic's extracted `reconcileExtensionToolName` helper but change its `setActiveToolPresentation(enabledTools, mounted, true)` to the assembly's 2-arg form (third param is now `signal?: AbortSignal`) and follow it with ours' `if (admitsExtensionTools) {`; keep ours' `if (agentKind === \"main\")` governed-extension machinery; use the topic's `await reconcileExtensionToolName(name, suspendedToolNames.has(name));`.\n* agent-session.ts hunks 1-7: union the import/signature changes (the topic needs `Tokenizer`, `promptBudgetTokens`, `ShakeOptions`+`normalizeExtensionShakeCall`; upstream needs `messageEstimateVersion`, `SessionShakeOptions`, `takeStepNotices`, `restoredSubagents`, `forceHeadEvent`; the shake signature collision means no single side's list is right).\n* agent-session.ts hunks 8-15: NOT a side choice. Upstream 5114424c carries `#runSideTool` plus `readTools`/`toolRounds`/`slate`/`sideChannelReadToolsReminder`; the topic adds a per-route request cache (`#buildEphemeralRequest(snapshot, model, args) -> {context, toolHistory}`, `requestsByRoute` keyed by `formatModelStringWithRouting`, `requestFor`, `fitsFrozenSideContext` using `args.maxContextBytes`, `makeOptions(route.model)`), a `while (!assistantMessage)` route-retry loop with `this.#recovery.nextSideRequestFallback`, per-attempt `let streamAbort`, and the consumer-failure contract (`consumerFailed` -> abort; never replay a turn whose text already reached the panel). Both are demanded by the merged `args` (`readTools` and `maxContextBytes` each appear on one side), so the resolution nests upstream's tool-round loop inside the topic's per-route request/fallback loop. Standing rule: never blindly choose ours/theirs, delete a carry, or remove functionality to get green.\n\nThen: `fork resolve oh-my-pi record` (publishes `.fork/rr-cache` on `fork`), `gh workflow run fork.yml --repo zachbornheimer/oh-my-pi --ref fork`, watch until Promote succeeds, read the promoted tag with `gh release view --repo zachbornheimer/oh-my-pi --json tagName`, and comment it on <issue id=\"4dc6c5d0-a69f-4da2-9b4a-d92dce0df688\" label=\"ZYS-14823\" href=\"https://linear.app/zysys/issue/ZYS-14823/fork-buildoh-my-pimergelocalexplicit-resume-lookup-oh-my-pi-fork-build\" />. Acceptance is the green run and that tag, not a recorded resolution alone.",
+  "createdAt": "2026-12-23T00:52:05.724Z",
+  "status": "Unreviewed",
+  "statusType": "backlog",
+  "project": null,
+  "labels": [],
+  "relations": {
+   "blocks": [],
+   "blockedBy": [],
+   "relatedTo": [],
+   "duplicateOf": null
+  },
+  "parentId": "ZYS-14823"
+ }
+}
