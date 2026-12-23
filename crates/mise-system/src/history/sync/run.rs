@@ -988,7 +988,10 @@ fn human_duration(duration: Duration) -> String {
 /// or pull takes it for its whole duration and fails at once when another
 /// holds it.
 pub fn lock(store: &Store) -> Result<fslock::LockFile> {
-    lock_in(store.state_dir())
+    lock_wait(
+        store.state_dir(),
+        crate::history::scope::operation_lock_wait(),
+    )
 }
 
 /// The sync lock for a command someone ran: it waits its turn behind a
