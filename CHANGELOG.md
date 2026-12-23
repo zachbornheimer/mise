@@ -1,5 +1,23 @@
 # Changelog
 
+## [2026.12.17](https://github.com/jdx/mise/releases/tag/v2026.12.17) - 2026-12-23
+
+### 🐛 Bug Fixes
+
+- **(plugins)** keep a plugin that another mise process just installed by @jdx in [#17416](https://github.com/jdx/mise/pull/17416)
+
+### ⚡ Performance
+
+- **(release)** make PGO apply again and train it on Nix evaluation by @jdx in [#17412](https://github.com/jdx/mise/pull/17412)
+
+### Ci
+
+- run cargo tests on Linux by @jdx in [#17384](https://github.com/jdx/mise/pull/17384)
+
+### Security
+
+- **(config)** require trust for commit IDs and pull request refs of Git-installed tools by @jdx in [#17407](https://github.com/jdx/mise/pull/17407)
+
 ## [2026.12.16](https://github.com/jdx/mise/releases/tag/v2026.12.16) - 2026-12-23
 
 ### 🚀 Features
