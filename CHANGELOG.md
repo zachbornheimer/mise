@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026.12.17](https://github.com/jdx/mise/releases/tag/v2026.12.17) - 2026-12-23
+
+### Security
+
+- **(config)** require trust for commit IDs and pull request refs of Git-installed tools by @jdx in [#17407](https://github.com/jdx/mise/pull/17407)
+
 ## [2026.12.16](https://github.com/jdx/mise/releases/tag/v2026.12.16) - 2026-12-23
 
 ### 🚀 Features
