@@ -69068,6 +69068,22 @@ packages:
         overrides:
           - goos: windows
             format: zip
+  - type: github_release
+    repo_owner: kundan121
+    repo_name: minutelint
+    description: "Linter for GitHub Actions cost: finds workflow settings that waste CI minutes, fixes timeouts and concurrency, outputs SARIF, runs in pre-commit"
+    version_constraint: "false"
+    version_overrides:
+      - version_constraint: "true"
+        asset: minutelint_{{trimV .Version}}_{{.OS}}_{{.Arch}}.{{.Format}}
+        format: tar.gz
+        checksum:
+          type: github_release
+          asset: checksums.txt
+          algorithm: sha256
+        overrides:
+          - goos: windows
+            format: zip
   - type: http
     repo_owner: kunobi-ninja
     repo_name: kunobi
@@ -96435,6 +96451,22 @@ packages:
           type: github_release
           asset: "{{.Asset}}.intoto.jsonl"
   - type: github_release
+    repo_owner: slsa-framework
+    repo_name: verifier
+    description: SLSA Verifier
+    files:
+      - name: slsa-verifier
+    version_constraint: "false"
+    version_overrides:
+      - version_constraint: "true"
+        asset: slsa-verifier-{{.Version}}-{{.OS}}-{{.Arch}}
+        format: raw
+        windows_arm_emulation: true
+        supported_envs:
+          - linux
+          - darwin/arm64
+          - windows/amd64
+  - type: github_release
     repo_owner: smallstep
     repo_name: certificates
     description: A private certificate authority (X.509 & SSH) & ACME server for secure automated certificate management, so you can use TLS everywhere & SSO for SSH
@@ -96909,6 +96941,43 @@ packages:
         overrides:
           - goos: windows
             format: zip
+  - type: github_release
+    repo_owner: snowops-oss
+    repo_name: snowopslabs
+    description: Learn platform engineering by breaking and fixing real Kubernetes clusters
+    files:
+      - name: labctl
+    version_constraint: "false"
+    version_overrides:
+      - version_constraint: semver("<= 1.13.0")
+        asset: labctl_{{trimV .Version}}_{{.OS}}_{{.Arch}}.{{.Format}}
+        format: tar.gz
+        checksum:
+          type: github_release
+          asset: checksums.txt
+          algorithm: sha256
+        supported_envs:
+          - linux
+          - darwin
+      - version_constraint: "true"
+        asset: labctl_{{trimV .Version}}_{{.OS}}_{{.Arch}}.{{.Format}}
+        format: tar.gz
+        checksum:
+          type: github_release
+          asset: checksums.txt
+          algorithm: sha256
+          cosign:
+            opts:
+              - --certificate-identity-regexp
+              - "^https://github\\.com/snowops-oss/snowopslabs/\\.github/workflows/release\\.yaml@refs/(heads/main|tags/v.*)$"
+              - --certificate-oidc-issuer
+              - https://token.actions.githubusercontent.com
+            bundle:
+              type: github_release
+              asset: checksums.txt.sigstore.json
+        supported_envs:
+          - linux
+          - darwin
   - type: github_release
     repo_owner: snyk
     repo_name: cli
@@ -104918,6 +104987,22 @@ packages:
         overrides:
           - goos: windows
             format: zip
+  - type: github_release
+    repo_owner: tedilabs
+    repo_name: terrafin
+    description: A Go terminal UI for managing Terraform runs across projects and workspaces
+    version_constraint: "false"
+    version_overrides:
+      - version_constraint: "true"
+        asset: terrafin_{{trimV .Version}}_{{.OS}}_{{.Arch}}.{{.Format}}
+        format: tar.gz
+        checksum:
+          type: github_release
+          asset: checksums.txt
+          algorithm: sha256
+        supported_envs:
+          - linux
+          - darwin
   - type: github_release
     repo_owner: tedilabs
     repo_name: tfvault
