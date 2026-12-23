@@ -720,6 +720,13 @@ async fn which_shim(
     }
     // A configured tool with a missing version that may provide this command keeps its own error:
     // another installed tool shipping the same executable must not stand in for a pinned one.
+    if !completion_offline
+        && !missing_version_may_provide(config, &ts, shim_name, bin_name).await
+        && let Some(bin) =
+            crate::shims::auto_configure_latest(config, &mut ts, &tvs, shim_name, bin_name).await?
+    {
+        return Ok((ShimCommand::Tool(bin), ts));
+    }
     if !missing_version_may_provide(config, &ts, shim_name, bin_name).await
         && let Some(bin) =
             crate::shims::installed_fallback_bin(config, &mut ts, &tvs, shim_name, bin_name).await?
