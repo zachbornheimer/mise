@@ -651,6 +651,9 @@ impl Manifest {
     }
 
     pub fn read(repo: &HistoryRepo, tree: &str) -> Result<Option<Self>> {
+        if let Some(manifest) = repo.cached_manifest(tree) {
+            return Ok(Some(manifest));
+        }
         let Some((mode, oid)) = repo.object_at(tree, PATH)? else {
             return Ok(None);
         };
@@ -658,7 +661,9 @@ impl Manifest {
             bail!("dotfile enrollment metadata must be a regular file");
         }
         let bytes = repo.cat_object_bounded(&oid, 4 * 1024 * 1024)?;
-        Self::from_bytes(&bytes, true).map(Some)
+        let manifest = Self::from_bytes(&bytes, true)?;
+        repo.remember_manifest(tree, &manifest);
+        Ok(Some(manifest))
     }
 
     pub(crate) fn read_gix(tree: &gix::Tree<'_>) -> Result<Option<Self>> {

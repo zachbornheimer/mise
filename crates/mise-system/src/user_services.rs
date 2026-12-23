@@ -38,7 +38,7 @@ fn builtin(name: &str) -> Option<Builtin> {
             args: &["dot", "watch"],
             description: "mise dot history: save tracked files as they change",
             restart: ServiceRestart::OnFailure,
-            nice: Some(10),
+            nice: Some(19),
         }),
         "tool-update" => Some(Builtin {
             args: &["__tool-update", "--watch"],
@@ -1101,7 +1101,7 @@ mod tests {
         });
         assert_eq!(request.command.as_deref(), Some("/usr/bin/mise dot watch"));
         assert_eq!(request.restart, ServiceRestart::OnFailure);
-        assert_eq!(request.nice, Some(10));
+        assert_eq!(request.nice, Some(19));
         assert!(request.description.is_some());
         assert!(request.unresolved.is_none());
         let unit = systemd::render_unit(&request.systemd_request().unwrap());
