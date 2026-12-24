@@ -1,5 +1,26 @@
 # Changelog
 
+## [2026.12.18](https://github.com/jdx/mise/releases/tag/v2026.12.18) - 2026-12-24
+
+### 🚀 Features
+
+- **(upgrade)** show versions and release links in update pull requests by @jdx in [#17506](https://github.com/jdx/mise/pull/17506)
+
+### 🐛 Bug Fixes
+
+- **(install)** link path: skills that a postinstall hook writes by @jdx in [#17483](https://github.com/jdx/mise/pull/17483)
+- **(nix)** say why nixpkgs cannot provide a tool by @jdx in [#17493](https://github.com/jdx/mise/pull/17493)
+- **(nix)** say when another command blocks store cleanup by @jdx in [#17496](https://github.com/jdx/mise/pull/17496)
+- **(skills)** update links to skills in shared install directories by @jdx in [#17499](https://github.com/jdx/mise/pull/17499)
+
+### ⚡ Performance
+
+- **(nix)** reuse the evaluation of an unchanged flake by @jdx in [#17406](https://github.com/jdx/mise/pull/17406)
+
+### 🧪 Testing
+
+- **(ci)** give every unit test 10 seconds on the Mac mini runners by @jdx in [#17508](https://github.com/jdx/mise/pull/17508)
+
 ## [2026.12.17](https://github.com/jdx/mise/releases/tag/v2026.12.17) - 2026-12-24
 
 ### 🚀 Features
