@@ -1,4 +1,5 @@
 #![allow(unknown_lints)]
+#![allow(recursion_depth_exceeding_limit)]
 #![deny(dead_code_pub_in_binary, unreachable_pub)]
 // Same nightly `Send` proof overflow as in the library (`src/lib.rs`), here in
 // `cli::project_tools`; `build.warnings` makes the warning an error.
