@@ -3840,6 +3840,19 @@ env = "MISE_RUST_DEFAULT_HOST"
 optional = true
 type = "String"
 
+[rust.install_timeout]
+default = "30m"
+description = "How long a `rustup` install may run before mise stops it."
+docs = """
+Applies to the `rustup-init` run that sets up mise's rustup and to each
+`rustup toolchain install`. A bare number is seconds. mise holds the rust-state
+lock while rustup runs, so a rustup that hangs would otherwise block every other
+mise command that installs or reshims Rust. mise stops a rustup that runs past
+this limit and fails the install with `timed out after ...`.
+"""
+env = "MISE_RUST_INSTALL_TIMEOUT"
+type = "Duration"
+
 [rust.rustup_home]
 default_docs = "`$RUSTUP_HOME`, otherwise `~/.rustup`"
 description = "Directory used as `RUSTUP_HOME` for the Rust toolchains that mise manages."

@@ -222,6 +222,14 @@ fn rustup_mirror_env(
 /// Hands rustup the config's mirror variables. One the config sets to an empty
 /// string is removed, so an inherited value is masked and older rustup releases
 /// never see an empty URL.
+/// How long a rustup install may run. mise holds the rust-state lock for the
+/// whole run, so a rustup that never exits blocks every other Rust install.
+fn rustup_install_timeout(settings: &Settings) -> Result<std::time::Duration> {
+    let raw = &settings.rust.install_timeout;
+    crate::duration::parse_duration(raw)
+        .wrap_err_with(|| format!("invalid rust.install_timeout: {raw}"))
+}
+
 fn apply_rustup_mirror_env<'a>(
     mut cmd: CmdLineRunner<'a>,
     config_env: &IndexMap<String, String>,
@@ -552,7 +560,8 @@ impl RustPlugin {
         if let Some(host) = settings.rust.default_host.as_ref() {
             cmd = cmd.arg("--default-host").arg(host);
         }
-        cmd.execute()?;
+        cmd.with_timeout(rustup_install_timeout(&settings)?)
+            .execute()?;
         Ok(())
     }
 
@@ -1092,7 +1101,8 @@ impl Backend for RustPlugin {
         if let Some(profile) = profile.as_ref() {
             cmd = cmd.arg("--profile").arg(profile);
         }
-        cmd.execute()?;
+        cmd.with_timeout(rustup_install_timeout(&Settings::get())?)
+            .execute()?;
 
         file::remove_all(tv.install_path())?;
         file::make_symlink(&runtime.bin_dir, &tv.install_path())?;

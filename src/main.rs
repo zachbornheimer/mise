@@ -1,5 +1,7 @@
 #![allow(unknown_lints)]
 #![deny(dead_code_pub_in_binary, unreachable_pub)]
+// See the same attribute in `lib.rs`.
+#![recursion_limit = "256"]
 
 use crate::config::SettingsExt;
 use std::{

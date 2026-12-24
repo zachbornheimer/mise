@@ -3306,6 +3306,11 @@
               "description": "Host triple that mise passes to `rustup init` as `--default-host`.",
               "type": "string"
             },
+            "install_timeout": {
+              "default": "30m",
+              "description": "How long a `rustup` install may run before mise stops it.",
+              "type": "string"
+            },
             "rustup_home": {
               "description": "Directory used as `RUSTUP_HOME` for the Rust toolchains that mise manages.",
               "type": "string"
