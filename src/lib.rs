@@ -4,6 +4,10 @@
 
 #![allow(unknown_lints)]
 #![deny(unreachable_pub)]
+// The nightly trait solver overflows proving `Send` for the nested async
+// futures in `toolset::outdated`; the default limit now warns, and
+// `build.warnings` makes that an error.
+#![recursion_limit = "256"]
 
 use crate::config::SettingsExt;
 
