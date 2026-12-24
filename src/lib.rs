@@ -4,9 +4,9 @@
 
 #![allow(unknown_lints)]
 #![deny(unreachable_pub)]
-// `ToolVersion::latest_version_with_opts` makes the Send proof for the parallel
-// outdated lookup in `toolset/mod.rs` recurse past the default 128 on current
-// nightlies, which `build.warnings = deny` turns into an error.
+// The nightly trait solver overflows proving `Send` for the nested async
+// futures in `toolset::outdated`; the default limit now warns, and
+// `build.warnings` makes that an error.
 #![recursion_limit = "256"]
 
 use crate::config::SettingsExt;
