@@ -18,3 +18,4 @@ fix/settings-set-json-array
 perf/bounded-dot-status
 local/assembly-api-repair
 perf/dot-watch-single-open
+fix/rustup-install-timeout
