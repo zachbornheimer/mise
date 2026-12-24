@@ -105,6 +105,11 @@ pub(crate) fn manifest_resolutions() -> usize {
     MANIFEST_RESOLUTIONS.with(std::cell::Cell::get)
 }
 
+/// Loose objects past which `HistoryRepo::maintain` repacks.
+const LOOSE_OBJECT_LIMIT: u64 = 6700;
+/// Packs past which `HistoryRepo::maintain` repacks.
+const PACK_LIMIT: u64 = 50;
+
 /// One top-level root of a snapshot tree and the files to add under it,
 /// relative to `path`.
 #[derive(Clone, Debug)]
@@ -3147,6 +3152,45 @@ impl HistoryRepo {
         self.git.run(PlumbingCall::new(["prune", "--expire=now"]))
     }
 
+    /// Keeps the repository fast to read: when it holds more than
+    /// `LOOSE_OBJECT_LIMIT` loose objects or `PACK_LIMIT` packs (git's own
+    /// `gc.auto` and `gc.autoPackLimit` defaults), rolls them up with a
+    /// geometric repack and rewrites the commit graph with changed-path
+    /// filters. Every capture writes loose objects through plumbing, which
+    /// never runs `gc --auto`, and the repository's `gc.auto=0` forbids it
+    /// elsewhere, so without this the loose objects and packs only pile up
+    /// and every history walk slows with them. Safe beside writers: a repack
+    /// only adds a pack, then removes what that pack now holds.
+    /// Returns whether it repacked.
+    pub(crate) fn maintain(&self) -> Result<bool> {
+        self.maintain_over(LOOSE_OBJECT_LIMIT, PACK_LIMIT)
+    }
+
+    fn maintain_over(&self, loose_limit: u64, pack_limit: u64) -> Result<bool> {
+        let counts = self
+            .git
+            .output_str(PlumbingCall::new(["count-objects", "-v"]))?;
+        let count = |key: &str| {
+            counts
+                .lines()
+                .find_map(|line| line.strip_prefix(key))
+                .and_then(|value| value.trim().parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        if count("count: ") <= loose_limit && count("packs: ") <= pack_limit {
+            return Ok(false);
+        }
+        self.git
+            .run(PlumbingCall::new(["repack", "-d", "-q", "--geometric=2"]))?;
+        self.git.run(PlumbingCall::new([
+            "commit-graph",
+            "write",
+            "--reachable",
+            "--changed-paths",
+        ]))?;
+        Ok(true)
+    }
+
     /// Moves `name` to `commit` only if it still points at `expected`
     /// (`None`: must not exist).
     pub(crate) fn update_ref(
@@ -3736,6 +3780,43 @@ mod tests {
                     bytes
                 );
             }
+        }
+    }
+
+    /// Maintenance leaves a small repository alone, and past its limits folds
+    /// the loose objects into a pack and keeps every object readable.
+    #[test]
+    fn maintain_repacks_loose_objects_only_past_the_limit() {
+        if mise_util::git::plumbing_binary().is_none() {
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let repo = super::HistoryRepo::open_or_init_in(temp.path())
+            .unwrap()
+            .unwrap();
+        let ids: Vec<String> = (0..20)
+            .map(|n| repo.hash_blob(format!("blob {n}\n").as_bytes()).unwrap())
+            .collect();
+        let loose = |repo: &super::HistoryRepo| -> u64 {
+            let counts = repo
+                .git
+                .output_str(PlumbingCall::new(["count-objects", "-v"]))
+                .unwrap();
+            counts
+                .lines()
+                .find_map(|line| line.strip_prefix("count: "))
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap()
+        };
+        assert!(loose(&repo) >= 20);
+        assert!(!repo.maintain_over(1000, 50).unwrap());
+        assert!(loose(&repo) >= 20, "under the limits nothing is repacked");
+        assert!(repo.maintain_over(5, 50).unwrap());
+        assert_eq!(loose(&repo), 0, "loose objects were rolled into a pack");
+        for id in &ids {
+            assert!(repo.object_type(id).unwrap().is_some(), "{id} lost");
         }
     }
 
