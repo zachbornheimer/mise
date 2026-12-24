@@ -1341,6 +1341,60 @@ pub(crate) fn record_in(state_dir: &Path, line: &IndexEntry) -> Result<Option<En
     })
 }
 
+/// The newest checkpoint need not hold the newest content snapshot. Keep
+/// both answers and the membership check on the same index generation.
+pub struct StatusSummary {
+    index: Index,
+    pub latest: Option<(u64, Checkpoint)>,
+    pub snapshot: Option<String>,
+}
+
+impl StatusSummary {
+    pub fn checkpoint_count(&self) -> usize {
+        self.index.entries.len()
+    }
+
+    pub fn contains(&self, uuid: &str) -> bool {
+        self.index.by_uuid(uuid).is_some()
+    }
+}
+
+/// Match `list_in` for missing records, but do not deserialize the whole
+/// history to compare the working tree with one snapshot.
+pub fn status_summary_in(state_dir: &Path) -> Result<StatusSummary> {
+    let mut index = load_index_in(state_dir)?;
+    index.entries.retain(|line| {
+        let cached = meta_cache_path_in(state_dir, &line.uuid).exists();
+        if !cached {
+            warn!(
+                "history: checkpoint {} ({}) has no cached record; run any history command with a usable git to rebuild the index",
+                line.id, line.uuid
+            );
+        }
+        cached
+    });
+    let mut latest = None;
+    let mut snapshot = None;
+    for line in index.entries.iter().rev() {
+        let Some(checkpoint) = read_meta_cache_in(state_dir, &line.uuid)? else {
+            continue;
+        };
+        if latest.is_none() {
+            snapshot = checkpoint.tree.snapshot.clone();
+            latest = Some((line.id, checkpoint));
+        } else {
+            snapshot = checkpoint.tree.snapshot;
+        }
+        if snapshot.is_some() {
+            break;
+        }
+    }
+    Ok(StatusSummary {
+        index,
+        latest,
+        snapshot,
+    })
+}
 /// Loads every indexed checkpoint, oldest first.
 pub(crate) fn list_in(state_dir: &Path) -> Result<Vec<Entry>> {
     let index = load_index_in(state_dir)?;
@@ -1802,6 +1856,51 @@ mod commit_cache_tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn status_summary_skips_unneeded_payloads_and_missing_records() -> Result<()> {
+        use super::super::checkpoint::test_checkpoint;
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        ensure_store_dir_in(dir)?;
+        let old = test_checkpoint("old", Some("older-tree"));
+        let saved = test_checkpoint("saved", Some("tree"));
+        let latest = test_checkpoint("latest", None);
+        let missing = test_checkpoint("missing", Some("missing-tree"));
+        write_meta_cache_in(dir, &saved)?;
+        write_meta_cache_in(dir, &latest)?;
+        // Parsing this obsolete payload would fail. Its index entry still
+        // counts for detecting a published home move.
+        std::fs::write(meta_cache_path_in(dir, &old.uuid), b"not JSON")?;
+        write_index_in(dir, &index_of(&[&old, &saved, &latest, &missing]))?;
+        let summary = status_summary_in(dir)?;
+        assert_eq!(summary.checkpoint_count(), 3);
+        assert!(summary.contains("old"));
+        assert!(!summary.contains("missing"));
+        assert_eq!(summary.latest.unwrap().0, 3);
+        assert_eq!(summary.snapshot.as_deref(), Some("tree"));
+        Ok(())
+    }
+
+    #[test]
+    fn status_summary_handles_empty_and_snapshotless_history() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        let empty = status_summary_in(dir)?;
+        assert_eq!(empty.checkpoint_count(), 0);
+        assert!(empty.latest.is_none());
+        assert!(empty.snapshot.is_none());
+        ensure_store_dir_in(dir)?;
+        let record = super::super::checkpoint::test_checkpoint("only", None);
+        write_meta_cache_in(dir, &record)?;
+        write_index_in(dir, &index_of(&[&record]))?;
+        let summary = status_summary_in(dir)?;
+        assert_eq!(summary.latest.unwrap().1.uuid, "only");
+        assert!(summary.snapshot.is_none());
+        std::fs::write(meta_cache_path_in(dir, "only"), b"not JSON")?;
+        assert!(status_summary_in(dir).is_err());
+        Ok(())
     }
 
     #[test]
