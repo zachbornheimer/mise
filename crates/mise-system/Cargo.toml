@@ -54,8 +54,14 @@ regex = "1"
 rmp-serde = "1"
 same-file = "1"
 serde = { version = "1", features = ["derive"] }
+<<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
 serde_json = "1"
 serde_ignored = "0.1"
+||||||| 834d2f640
+serde_json = "1"
+=======
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+>>>>>>> origin/fix/dotfiles-sync-source-a165f59
 sha2 = "0.11"
 shell-escape = "0.1"
 shell-words = "1"
@@ -77,6 +83,7 @@ vfox = { path = "../vfox", version = "2026.7", default-features = false }
 walkdir = "3"
 zeroize = "1"
 which = "8"
+yaml-edit = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"

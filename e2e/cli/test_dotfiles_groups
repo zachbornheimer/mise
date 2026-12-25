@@ -245,6 +245,7 @@ target = "~/.config"
 [dotfile_groups.app.entries]
 "~/.config/tool.conf" = { mode = "absent", variants = [{ os = "linux", target = "~/.elsewhere" }, { default = true }] }
 EOF
+<<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
 assert_not_contains "mise dot status 2>&1" "ignoring group"
 # but not onto the group's target itself
 sed -i 's|target = "~/.elsewhere"|target = "~/.config"|' mise.toml
@@ -259,6 +260,17 @@ target = "~/.config"
 "~/.config/tool.conf" = { mode = "absent", variants = [{ os = "linux", target = "{{ env.HOME }}/.config" }, { default = true }] }
 EOF
 assert_contains "mise dot status 2>&1" "must not be the group's target or a directory that contains it"
+||||||| 834d2f640
+assert_contains "mise dot status 2>&1" "must be inside the group's target"
+# nor onto the group's target itself
+sed -i 's|target = "~/.elsewhere"|target = "~/.config"|' mise.toml
+assert_contains "mise dot status 2>&1" "must be inside the group's target"
+=======
+assert_contains "mise dot status 2>&1" "must be inside the group's target"
+# nor onto the group's target itself
+sed -i.bak 's|target = "~/.elsewhere"|target = "~/.config"|' mise.toml
+assert_contains "mise dot status 2>&1" "must be inside the group's target"
+>>>>>>> origin/fix/dotfiles-sync-source-a165f59
 
 # Removal works under a target whose parent directory is a symlink.
 mkdir -p "$HOME/realcfg" "$DOTS/linked"
