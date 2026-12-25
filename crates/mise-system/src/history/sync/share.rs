@@ -51,7 +51,19 @@ pub(crate) fn current(repo: &HistoryRepo, tracked: &TrackedSet) -> Result<ShareR
     let roots = Roots::current();
     let record = crate::history::held::Held::load(repo)?;
     let mut holds: BTreeMap<String, bool> = BTreeMap::new();
-    for file in repo.ls_tree(&head)? {
+    // one listing and one manifest read for the walk: looking each file up
+    // again by path, and reading the manifest per file, made a sync of a
+    // few thousand files spend seconds here
+    let listing = repo.ls_tree(&head)?;
+    let saved: BTreeMap<&str, (String, String)> = listing
+        .iter()
+        .map(|entry| (entry.path.as_str(), (entry.mode.clone(), entry.oid.clone())))
+        .collect();
+    let encrypted_paths = repo.encrypted_paths_of(&head)?;
+    let restored = |path: &str, entry_encrypts: bool| -> Result<Option<(String, String)>> {
+        saved_object(repo, &encrypted_paths, path, saved.get(path).cloned(), entry_encrypts)
+    };
+    for file in &listing {
         let (local, variant) = match roots.locate(&file.path) {
             Located::Config(path) => (path, None),
             Located::Tracked { path, variant } => (path, variant),
@@ -68,7 +80,14 @@ pub(crate) fn current(repo: &HistoryRepo, tracked: &TrackedSet) -> Result<ShareR
             Some(held) => *held,
             None => {
                 let held = record.always_holds(&stream)
-                    || record.holds(&stream, repo.object_at(&head, &stream)?.as_ref());
+                    || record.holds(
+                        &stream,
+                        match saved.get(stream.as_str()) {
+                            Some(object) => Some(object.clone()),
+                            None => repo.object_at(&head, &stream)?,
+                        }
+                        .as_ref(),
+                    );
                 holds.insert(stream.clone(), held);
                 held
             }
@@ -76,7 +95,7 @@ pub(crate) fn current(repo: &HistoryRepo, tracked: &TrackedSet) -> Result<ShareR
         // another machine's version is not this one's to compare against:
         // the live file is what this machine has
         let object = if held {
-            saved_object(repo, &head, &file.path, entry.policy.encrypt)?
+            restored(&file.path, entry.policy.encrypt)?
         } else if let Some(live) = usable_live(repo, &local)? {
             // a file missing here while its stream was not selected is not
             // a deletion this machine made: without a base, the pull
@@ -91,14 +110,14 @@ pub(crate) fn current(repo: &HistoryRepo, tracked: &TrackedSet) -> Result<ShareR
             // a directory or unreadable path where the file belongs is that
             // path's own conflict, decided when the pull plans it, not a
             // reason to stop every other file
-            saved_object(repo, &head, &file.path, entry.policy.encrypt)?
+            restored(&file.path, entry.policy.encrypt)?
         };
         let Some((mode, oid)) = object else {
             continue;
         };
         report
             .files
-            .insert(file.path, SharedFile { local, mode, oid });
+            .insert(file.path.clone(), SharedFile { local, mode, oid });
     }
     Ok(report)
 }
@@ -109,11 +128,12 @@ pub(crate) fn current(repo: &HistoryRepo, tracked: &TrackedSet) -> Result<ShareR
 /// encrypted before that, so the tracked entry's own policy decides too.
 fn saved_object(
     repo: &HistoryRepo,
-    head: &str,
+    encrypted_paths: &std::collections::BTreeSet<String>,
     path: &str,
+    object: Option<(String, String)>,
     entry_encrypts: bool,
 ) -> Result<Option<(String, String)>> {
-    let Some(object) = repo.object_at(head, path)? else {
+    let Some(object) = object else {
         return Ok(None);
     };
     // Encryption declared on a file whose last save is still plaintext has
@@ -125,7 +145,7 @@ fn saved_object(
         return super::files::decrypt(repo, path, &object, console::user_attended_stderr())
             .map(Some);
     }
-    repo.restored_object_at(head, path)
+    repo.restored(encrypted_paths, path, object).map(Some)
 }
 
 /// The version of `path` this machine last held, from its stream's frozen
