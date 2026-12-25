@@ -1,5 +1,8 @@
 #![allow(unknown_lints)]
 #![deny(dead_code_pub_in_binary, unreachable_pub)]
+// Same nightly `Send` proof overflow as in the library (`src/lib.rs`), here in
+// `cli::project_tools`; `build.warnings` makes the warning an error.
+#![recursion_limit = "256"]
 
 use crate::config::SettingsExt;
 use std::{
