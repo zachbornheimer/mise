@@ -2074,6 +2074,7 @@ fn incoming_repository_tree_with(
         return Ok(None);
     }
     let (merged, conflicts) = repo.merge_tree(local, remote)?;
+<<<<<<< 22a7cd69240fc90059bcdaca846a154218644edf
     // Settling replaces Git's version of a conflicted path, so the merged tree
     // can equal the saved one; the merge still happened, and its tree is the
     // one to adopt.
@@ -2086,6 +2087,21 @@ fn incoming_repository_tree_with(
         &merged,
         conflicts,
     )?;
+||||||| af6f6e57c
+=======
+    // Git's object for a conflicted path is never a saved version: keep the
+    // local one until per-file reconciliation applies its own result.
+    let kept = conflicts
+        .iter()
+        .map(|path| {
+            Ok(crate::history::shadow::Overlay {
+                object: repo.object_at(local, path)?,
+                path: path.clone(),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let merged = repo.compose(&merged, &kept)?;
+>>>>>>> origin/fix/dot-encrypted-merge
     let tree = tracked.manifest.write(repo, &merged)?;
     let roots = Roots::current();
     let exclude = tracked.exclude_set()?;
