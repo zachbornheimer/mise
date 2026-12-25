@@ -122,7 +122,7 @@ jobs:
         id: macos-runner
         env:
           TRUSTED: ${{ inputs.trusted }}
-          MACOS_SELF_HOSTED: ${{ vars.MACOS_SELF_HOSTED }}
+          MACOS_SELF_HOSTED: "false"
         run: |
           # Compared in the shell: expression comparisons ignore case, and only
           # exactly "true" opts in.
