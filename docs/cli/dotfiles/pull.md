@@ -33,6 +33,9 @@ In `sync` mode the watcher pulls on its own when there are no conflicts. When in
 - **`--json`** — With `--dry-run`, print the plan as JSON
 
   Prints `{"paths": [...]}`, one object per path with its `path`, its `action` (`write`, `create`, `delete`, `keep`, `permissions`, `skipped`, or `held`), the `reason` a path is held or skipped, the `conflict` kind of a path held for a conflict (such as `needs-adoption` or `same-hunk`), and its `group`.
+- **`--wait <DURATION>`** — Wait this long for a running sync or pull instead of failing
+
+  Accepts a duration such as `90s`, `5m` or `1h` (at most one hour). Without it the wait is `history.lock_wait`, 30 seconds by default; `0` fails at once. The refusal names the holder either way.
 - **`-h --help`** — Print help
 
 ## Examples
