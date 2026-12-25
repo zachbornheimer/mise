@@ -1631,6 +1631,17 @@ impl HistoryRepo {
     pub(crate) fn gix(&self) -> Result<gix::Repository> {
         #[cfg(test)]
         GIX_OPENS.with(|count| count.set(count.get() + 1));
+        if std::env::var_os("MISE_GIX_TRACE").is_some() {
+            let bt = std::backtrace::Backtrace::force_capture().to_string();
+            let frames: Vec<&str> = bt
+                .lines()
+                .filter(|l| l.contains("mise_system::") || l.contains("mise::cli"))
+                .filter(|l| !l.contains("::gix") && !l.contains("closure"))
+                .take(4)
+                .map(str::trim)
+                .collect();
+            eprintln!("GIXTRACE {}", frames.join(" <- "));
+        }
         gix::open_opts(self.dir(), gix::open::Options::isolated())
             .wrap_err_with(|| format!("opening {} with gix", display_path(self.dir())))
     }

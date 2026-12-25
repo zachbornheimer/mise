@@ -155,7 +155,7 @@ pub(crate) fn current(repo: &HistoryRepo, tracked: &TrackedSet) -> Result<ShareR
         // another machine's version is not this one's to compare against:
         // the live file is what this machine has
         let object = if held {
-            saved_object(&file.path, entry.policy.encrypt, repo, &head, &|path| {
+            saved_object(&file.path, entry.policy.encrypt, repo, objects, &head, &|path| {
                 restored(objects, path)
             })?
         } else if let Some(live) = usable_live(repo, &local)? {
@@ -171,7 +171,7 @@ pub(crate) fn current(repo: &HistoryRepo, tracked: &TrackedSet) -> Result<ShareR
             // a directory or unreadable path where the file belongs is that
             // path's own conflict, decided when the pull plans it, not a
             // reason to stop every other file
-            saved_object(&file.path, entry.policy.encrypt, repo, &head, &|path| {
+            saved_object(&file.path, entry.policy.encrypt, repo, objects, &head, &|path| {
                 restored(objects, path)
             })?
         };
@@ -244,20 +244,29 @@ fn saved_object(
     path: &str,
     entry_encrypts: bool,
     repo: &HistoryRepo,
+    objects: &gix::Repository,
     head: &str,
     restored: &dyn Fn(&str) -> Result<Option<(String, String)>>,
 ) -> Result<Option<(String, String)>> {
-    let Some(object) = repo.object_at(head, path)? else {
+    // the walk's open repository: reopening it per file scans every pack
+    // index again, which dominated a sync's CPU once the history had many packs
+    let Some(object) = repo.object_at_in(objects, head, path)? else {
         return Ok(None);
     };
     // Encryption declared on a file whose last save is still plaintext has
     // no envelope to open: only a stored envelope is decrypted.
     if entry_encrypts
         && !matches!(object.0.as_str(), "040000" | "160000")
-        && super::files::is_envelope(repo, &object)?
+        && super::files::is_envelope_in(repo, objects, &object)?
     {
-        return super::files::decrypt(repo, path, &object, console::user_attended_stderr())
-            .map(Some);
+        return super::files::decrypt_in(
+            repo,
+            objects,
+            path,
+            &object,
+            console::user_attended_stderr(),
+        )
+        .map(Some);
     }
     restored(path)
 }

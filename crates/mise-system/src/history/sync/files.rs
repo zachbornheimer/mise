@@ -541,7 +541,17 @@ fn control_file(path: &str) -> bool {
 
 /// Whether `object` is a stored encrypted-file envelope rather than plaintext.
 pub(super) fn is_envelope(repo: &HistoryRepo, object: &Object) -> Result<bool> {
-    Ok(envelope(repo, object, agecrypt::MAX_ENCRYPTED_BYTES)?.is_some())
+    is_envelope_in(repo, &repo.gix()?, object)
+}
+
+/// [`is_envelope`] through one open repository, so a walk over many files does
+/// not scan every pack index once per file.
+pub(super) fn is_envelope_in(
+    repo: &HistoryRepo,
+    objects: &gix::Repository,
+    object: &Object,
+) -> Result<bool> {
+    Ok(envelope_in(repo, objects, object, agecrypt::MAX_ENCRYPTED_BYTES)?.is_some())
 }
 
 /// The mode an encrypted object records for its plaintext, or `None` when
