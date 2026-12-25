@@ -22,7 +22,11 @@ use super::network::{PushOutcome, Remote, UPSTREAM_REF};
 =======
 use super::network::{PushOutcome, Remote, UPSTREAM_REF};
 use super::publish_skip_reason::PublishSkip;
+<<<<<<< b5f40e995877bbedcc6d8232bb7ac07775b99a8d
 >>>>>>> origin/fix/base-replay-merge-01a1f570
+||||||| b64be56d2
+=======
+>>>>>>> origin/fix/audit-unpublished-only
 use super::reconcile::{self, Conflict, Object, PathPlan};
 use super::{publish, share, state};
 use crate::history::checkpoint::Store;
@@ -591,7 +595,7 @@ fn sync_locked_waiting(
             && !allow_plaintext_history
             && let Some(head) = repo.ref_oid(crate::history::shadow::HistoryRepo::HISTORY_REF)?
         {
-            audit_publication(repo, &head, tracked)?;
+            audit_publication(repo, &head, upstream_commit.as_deref(), tracked)?;
         }
         let mut plans;
         let mut attempts = 0;
@@ -812,6 +816,7 @@ const STATUS_LOCK_POLL: Duration = Duration::from_millis(100);
 fn audit_publication(
     repo: &crate::history::shadow::HistoryRepo,
     head: &str,
+    published: Option<&str>,
     tracked: &TrackedSet,
 ) -> Result<()> {
     super::files::audit_history(repo, head, &publication_protected(repo, head, tracked)?)
@@ -830,6 +835,7 @@ fn publication_protected(
         .iter()
         .filter(|entry| entry.policy.encrypt)
         .map(|entry| entry.tree_path(&entry.path))
+<<<<<<< b5f40e995877bbedcc6d8232bb7ac07775b99a8d
         .collect::<Result<BTreeSet<_>>>()?;
     let objects = repo.gix()?;
     let commits = repo.rev_list(head, usize::MAX)?;
@@ -913,6 +919,13 @@ fn unpublishable_ref(repo: &crate::history::shadow::HistoryRepo) -> Result<Strin
         name = format!("refs/mise/unpublishable/{stamp}-{attempt}");
     }
     Ok(name)
+||||||| b64be56d2
+        .collect::<Result<_>>()?;
+    super::files::audit_history(repo, head, &protected)
+=======
+        .collect::<Result<_>>()?;
+    super::files::audit_history(repo, head, published, &protected)
+>>>>>>> origin/fix/audit-unpublished-only
 }
 
 fn lock_path(state_dir: &Path) -> PathBuf {
@@ -2515,7 +2528,7 @@ mod capture_tests {
             entries: vec![entry],
             ..Default::default()
         };
-        assert!(audit_publication(repo, &head, &tracked).is_err());
+        assert!(audit_publication(repo, &head, None, &tracked).is_err());
         Ok(())
     }
 
