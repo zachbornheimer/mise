@@ -554,7 +554,10 @@ fn lock_path(state_dir: &Path) -> PathBuf {
 /// or pull takes it for its whole duration and fails at once when another
 /// holds it.
 pub fn lock(store: &Store) -> Result<fslock::LockFile> {
-    lock_in(store.state_dir())
+    lock_wait(
+        store.state_dir(),
+        crate::history::scope::operation_lock_wait(),
+    )
 }
 
 pub(crate) fn lock_in(state_dir: &Path) -> Result<fslock::LockFile> {
