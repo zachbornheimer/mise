@@ -3650,6 +3650,7 @@ mod rejection_backoff_tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             });
         let plain_tree = plain_manifest.write(repo, &plain_tree).unwrap();
         let plaintext_commit = repo
@@ -3681,6 +3682,7 @@ mod rejection_backoff_tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             });
         let encrypted_tree = repo
             .write_tree(&[
