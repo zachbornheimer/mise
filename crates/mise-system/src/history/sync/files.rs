@@ -11,8 +11,19 @@ use super::{layout, reconcile::Object};
 use crate::history::shadow::HistoryRepo;
 use mise_util::agecrypt;
 
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
 <<<<<<< 22a7cd69240fc90059bcdaca846a154218644edf
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+const MAGIC: &[u8] = b"mise-encrypted-file-v1\n";
+mod conflicts;
+||||||||| b64be56d2
+const MAGIC: &[u8] = b"mise-encrypted-file-v1\n";
+=========
+=======
+>>>>>>> origin/fix/audit-pinned-publish-bounded
 pub const MAGIC: &[u8] = b"mise-encrypted-file-v1\n";
+mod conflicts;
 
 /// Git's text-merge markers. A record that holds them is damage from a merge
 /// that treated two envelopes as text: it holds one complete envelope from
@@ -28,12 +39,17 @@ pub(crate) fn is_marker_record(bytes: &[u8]) -> bool {
         .strip_prefix(MAGIC)
         .is_some_and(|body| body.starts_with(OURS))
 }
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
 ||||||| af6f6e57c
 const MAGIC: &[u8] = b"mise-encrypted-file-v1\n";
 =======
 const MAGIC: &[u8] = b"mise-encrypted-file-v1\n";
 mod conflicts;
 >>>>>>> origin/fix/dot-encrypted-merge
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/fix/audit-pinned-publish-bounded
 
 #[derive(Clone)]
 struct VerifiedAncestry {
@@ -97,8 +113,15 @@ pub(crate) fn audit_history(
     published: Option<&str>,
     protected: &BTreeSet<String>,
 ) -> Result<()> {
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
 <<<<<<< b5f40e995877bbedcc6d8232bb7ac07775b99a8d
     let found = plaintext_versions(repo, head, protected)?;
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    let found = plaintext_versions(repo, head, protected)?;
+=======
+    let found = plaintext_versions(repo, head, published, protected)?;
+>>>>>>> origin/fix/audit-pinned-publish-bounded
     if let Some(first) = found.first() {
         bail!(
             "cannot publish: encrypted path {path} has an unencrypted or invalid version in commit {commit}; encrypting the latest version does not erase earlier plaintext. Remove that history before pushing, or use `mise dot sync --allow-plaintext-history` to publish it anyway",
@@ -136,22 +159,38 @@ pub(crate) struct UnpublishedPlaintext {
 
 /// Every version [`audit_history`] refuses, not just the first. Collecting
 /// them does not pass the audit: a caller that cannot re-record every one
-/// still cannot publish.
+/// still cannot publish. `published` bounds it the same way: only the
+/// versions the origin lacks are listed.
 pub(crate) fn plaintext_versions(
     repo: &HistoryRepo,
     head: &str,
+    published: Option<&str>,
     protected: &BTreeSet<String>,
 ) -> Result<Vec<UnpublishedPlaintext>> {
     let mut found = Vec::new();
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
     audit_history_cached(repo, head, protected, &mut found)?;
     Ok(found)
 ||||||| b64be56d2
     audit_history_cached(repo, head, protected).map(|_| ())
 =======
+||||||| merged common ancestors
+    audit_history_cached(repo, head, protected, &mut found)?;
+    Ok(found)
+||||||||| b64be56d2
+    audit_history_cached(repo, head, protected).map(|_| ())
+=========
+=======
+>>>>>>> origin/fix/audit-pinned-publish-bounded
     match published {
-        Some(published) => audit_unpublished_history(repo, head, published, protected),
-        None => audit_history_cached(repo, head, protected).map(|_| ()),
+        Some(published) => {
+            audit_unpublished_history(repo, head, published, protected, &mut found)?
+        }
+        None => {
+            audit_history_cached(repo, head, protected, &mut found)?;
+        }
     }
+    Ok(found)
 }
 
 fn audit_unpublished_history(
@@ -159,21 +198,35 @@ fn audit_unpublished_history(
     head: &str,
     published: &str,
     protected: &BTreeSet<String>,
+    found: &mut Vec<UnpublishedPlaintext>,
 ) -> Result<()> {
     let commits = repo.rev_list_after(head, published)?;
     if commits.is_empty() {
         return Ok(());
     }
+    let objects = repo.gix()?;
     let mut protected = protected.clone();
     // A path the origin left in plaintext but a new commit encrypts is
     // protected from that commit on; a merge parent the origin lacks is
     // walked like any other unpublished commit.
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
     crate::history::manifest::Manifest::read_distinct(repo, &commits, |manifest| {
         protected.extend(manifest.encrypted_paths());
         std::ops::ControlFlow::Continue(())
     })?;
     check_versions(repo, &commits, &protected)
 >>>>>>> origin/fix/audit-unpublished-only
+||||||| merged common ancestors
+    crate::history::manifest::Manifest::read_distinct(repo, &commits, |manifest| {
+        protected.extend(manifest.encrypted_paths());
+        std::ops::ControlFlow::Continue(())
+    })?;
+    check_versions(repo, &commits, &protected)
+>>>>>>>>> Temporary merge branch 2
+=======
+    enrolled_paths(&objects, &commits, &mut protected)?;
+    check_versions(repo, &objects, &commits, &protected, found)
+>>>>>>> origin/fix/audit-pinned-publish-bounded
 }
 
 fn audit_history_cached(
@@ -214,6 +267,7 @@ fn audit_history_cached(
         enrolled_paths(&objects, &commits, &mut protected)?;
     }
     let inspected = commits.len();
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
 <<<<<<< b5f40e995877bbedcc6d8232bb7ac07775b99a8d
     let mut checked = BTreeSet::new();
     let mut verdicts = EnvelopeVerdicts::load(repo);
@@ -305,11 +359,121 @@ let valid = match envelope(repo, &object, agecrypt::MAX_ENCRYPTED_BYTES) {
         })?;
     }
 <<<<<<< 70977f98fd0d9f5e9ccd54eddd7dbd9ff5cf58e8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    let mut checked = BTreeSet::new();
+    if !protected.is_empty() {
+        repo.visit_paths_in_open(&objects, &commits, &protected, |commit, entry| {
+            if !checked.insert((entry.path.clone(), entry.mode.clone(), entry.oid.clone())) {
+                return Ok(());
+            }
+            let path = entry.path;
+            let object = (entry.mode, entry.oid);
+<<<<<<<<< Temporary merge branch 1
+<<<<<<<<< Temporary merge branch 1
+let valid = match envelope(repo, &object, agecrypt::MAX_ENCRYPTED_BYTES) {
+                Ok(Some(outer)) => sealed_for(&outer, &path),
+                Ok(None) => false,
+                Err(error) => {
+                    if !conflicts::sealed(repo, &object, &path)? {
+                        return Err(error.wrap_err(format!("invalid encrypted history at {path} in commit {commit}")));
+                    }
+                    true
+                }
+            };
+||||||||| b64be56d2
+            let valid =
+                envelope(repo, &object, agecrypt::MAX_ENCRYPTED_BYTES)?.is_some_and(|outer| {
+                    outer.path == path
+                        && matches!(outer.mode.as_str(), "100644" | "100755" | "120000")
+                        && outer.ciphertext.0.starts_with(b"age-encryption.org/v1\n")
+                });
+=========
+            let valid = envelope_in(repo, &objects, &object, agecrypt::MAX_ENCRYPTED_BYTES)?
+                .is_some_and(|outer| {
+                    outer.path == path
+                        && matches!(outer.mode.as_str(), "100644" | "100755" | "120000")
+                        && outer.ciphertext.0.starts_with(b"age-encryption.org/v1\n")
+                })
+                // A record Git merged as text still holds only envelopes, so
+                // no plaintext enters history through it; its sides are
+                // resolved from decrypted content when it is read.
+                || record_of_envelopes_in(repo, &objects, &object, &path)?;
+>>>>>>>>> Temporary merge branch 2
+            if !valid {
+                bail!(
+                    "cannot publish: encrypted path {path} has an unencrypted or invalid version in commit {commit}; encrypting the latest version does not erase earlier plaintext. Remove that history before pushing, or use `mise dot sync --allow-plaintext-history` to publish it anyway",
+                );
+||||||||| 75a2e9061
+            let valid = envelope_in(repo, &objects, &object, agecrypt::MAX_ENCRYPTED_BYTES)?
+                .is_some_and(|outer| {
+                    outer.path == path
+                        && matches!(outer.mode.as_str(), "100644" | "100755" | "120000")
+                        && outer.ciphertext.0.starts_with(b"age-encryption.org/v1\n")
+                })
+                // A record Git merged as text still holds only envelopes, so
+                // no plaintext enters history through it; its sides are
+                // resolved from decrypted content when it is read.
+                || record_of_envelopes_in(repo, &objects, &object, &path)?;
+            if !valid {
+                bail!(
+                    "cannot publish: encrypted path {path} has an unencrypted or invalid version in commit {commit}; encrypting the latest version does not erase earlier plaintext. Remove that history before pushing, or use `mise dot sync --allow-plaintext-history` to publish it anyway",
+                );
+=========
+            if !valid_envelope(repo, &objects, &path, &object)? {
+                found.push(UnpublishedPlaintext {
+                    commit: commit.to_string(),
+                    path,
+                });
+>>>>>>>>> Temporary merge branch 2
+            }
+            Ok(())
+        })?;
+    }
+=======
+    check_versions(repo, &objects, &commits, &protected, found)?;
+>>>>>>> origin/fix/audit-pinned-publish-bounded
     // A walk that found a refused version proves nothing about this head.
     if found.is_empty() {
         remember_ancestry(repo, head, protected);
     }
     Ok(inspected)
+}
+
+/// Collect every version of a protected path in `commits` that is not a valid
+/// encrypted envelope of that path. A verdict is decided once per blob, path
+/// and mode, and remembered across audits.
+fn check_versions(
+    repo: &HistoryRepo,
+    objects: &gix::Repository,
+    commits: &[String],
+    protected: &BTreeSet<String>,
+    found: &mut Vec<UnpublishedPlaintext>,
+) -> Result<()> {
+    if protected.is_empty() {
+        return Ok(());
+    }
+    let mut checked = BTreeSet::new();
+    let mut verdicts = EnvelopeVerdicts::load(repo);
+    repo.visit_paths_in_open(objects, commits, protected, |commit, entry| {
+        if !checked.insert((entry.path.clone(), entry.mode.clone(), entry.oid.clone())) {
+            return Ok(());
+        }
+        let path = entry.path;
+        let object = (entry.mode, entry.oid);
+        let valid = verdicts.accepted(&path, &object.0, &object.1, || {
+            valid_envelope(repo, objects, &path, &object)
+        })?;
+        if !valid {
+            found.push(UnpublishedPlaintext {
+                commit: commit.to_string(),
+                path,
+            });
+        }
+        Ok(())
+    })?;
+    verdicts.save();
+    Ok(())
 }
 
 /// The proof this process already checked, or the one the repository's own
@@ -355,6 +519,7 @@ fn remember_ancestry(repo: &HistoryRepo, head: &str, protected: BTreeSet<String>
         head: head.into(),
         protected,
     };
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
 ||||||| b64be56d2
 =======
     verdicts.save();
@@ -385,6 +550,44 @@ fn remember_ancestry(repo: &HistoryRepo, head: &str, protected: BTreeSet<String>
 =======
     check_versions(repo, &commits, &protected)?;
 >>>>>>> origin/fix/audit-unpublished-only
+||||||| merged common ancestors
+||||||||| b64be56d2
+    let mut checked = BTreeSet::new();
+    let mut verdicts = EnvelopeVerdicts::load(repo);
+    if !protected.is_empty() {
+        repo.visit_paths_in(&commits, &protected, |commit, entry| {
+            if !checked.insert((entry.path.clone(), entry.mode.clone(), entry.oid.clone())) {
+                return Ok(());
+            }
+            let path = entry.path;
+            let object = (entry.mode, entry.oid);
+            let valid = verdicts.accepted(&path, &object.0, &object.1, || {
+                Ok(
+                    envelope(repo, &object, agecrypt::MAX_ENCRYPTED_BYTES)?.is_some_and(|outer| {
+                        outer.path == path
+                            && matches!(outer.mode.as_str(), "100644" | "100755" | "120000")
+                            && outer.ciphertext.0.starts_with(b"age-encryption.org/v1\n")
+                    }),
+                )
+            })?;
+            if !valid {
+                bail!(
+                    "cannot publish: encrypted path {path} has an unencrypted or invalid version in commit {commit}; encrypting the latest version does not erase earlier plaintext. Remove that history before pushing, or use `mise dot sync --allow-plaintext-history` to publish it anyway",
+                );
+            }
+            Ok(())
+        })?;
+    }
+<<<<<<<<< Temporary merge branch 1
+=========
+    check_versions(repo, &commits, &protected)?;
+>>>>>>>>> Temporary merge branch 2
+||||||||| b64be56d2
+=========
+    verdicts.save();
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/fix/audit-pinned-publish-bounded
     if let Ok(mut cache) = AUDITS.lock() {
         // One watcher normally uses one repository. Bound temporary onboarding
         // probes without adding another durable history or state file.
@@ -538,36 +741,6 @@ pub(crate) fn enrolled_paths(
     Ok(())
 }
 
-/// Fail on the first version of a protected path in `commits` that is not a
-/// valid encrypted envelope of that path.
-fn check_versions(
-    repo: &HistoryRepo,
-    commits: &[String],
-    protected: &BTreeSet<String>,
-) -> Result<()> {
-    if protected.is_empty() {
-        return Ok(());
-    }
-    let mut checked = BTreeSet::new();
-    repo.visit_paths_in(commits, protected, |commit, entry| {
-        if !checked.insert((entry.path.clone(), entry.mode.clone(), entry.oid.clone())) {
-            return Ok(());
-        }
-        let path = entry.path;
-        let object = (entry.mode, entry.oid);
-        let valid = envelope(repo, &object, agecrypt::MAX_ENCRYPTED_BYTES)?.is_some_and(|outer| {
-            outer.path == path
-                && matches!(outer.mode.as_str(), "100644" | "100755" | "120000")
-                && outer.ciphertext.0.starts_with(b"age-encryption.org/v1\n")
-        });
-        if !valid {
-            bail!(
-                "cannot publish: encrypted path {path} has an unencrypted or invalid version in commit {commit}; encrypting the latest version does not erase earlier plaintext. Remove that history before pushing, or use `mise dot sync --allow-plaintext-history` to publish it anyway",
-            );
-        }
-        Ok(())
-    })
-}
 /// Resolve encrypted files from the same committed enrollment metadata.
 pub fn encrypted_paths(repo: &HistoryRepo, commit: Option<&str>) -> Result<BTreeSet<String>> {
     encrypted_paths_in(repo, &repo.gix()?, commit)
@@ -1541,7 +1714,7 @@ mod tests {
         let resolved = repo
             .commit_tree(&clean, vec![&original], "explicit resolution")
             .unwrap();
-        audit_history(&repo, &resolved, &BTreeSet::from([path.into()])).unwrap();
+        audit_history(&repo, &resolved, None, &BTreeSet::from([path.into()])).unwrap();
         assert_eq!(repo.cat_object(&object.1).unwrap(), sealed);
         assert!(decrypt(&repo, path, &object, false).is_err());
         for unsafe_record in [
@@ -1562,7 +1735,7 @@ mod tests {
             let head = repo
                 .commit_tree(&tree, vec![], "must remain refused")
                 .unwrap();
-            assert!(audit_history(&repo, &head, &BTreeSet::from([path.into()])).is_err());
+            assert!(audit_history(&repo, &head, None, &BTreeSet::from([path.into()])).is_err());
         }
     }
 
@@ -1665,7 +1838,7 @@ mod tests {
             .unwrap();
         // No caller-supplied policy is needed: the new manifest expands the
         // protected set and forces the earlier plaintext commits to be checked.
-        assert!(audit_history(&repo, &encrypted, &BTreeSet::new()).is_err());
+        assert!(audit_history(&repo, &encrypted, None, &BTreeSet::new()).is_err());
 
         // An unrelated branch cannot reuse proof about the previous branch.
         let other = repo.commit_tree(&tree, vec![], "unrelated").unwrap();
@@ -1674,7 +1847,15 @@ mod tests {
             1
         );
         // A live policy change at the same head also invalidates the proof.
-        assert!(audit_history(&repo, &other, &BTreeSet::from(["home/secret".into()])).is_err());
+        assert!(
+            audit_history(
+                &repo,
+                &other,
+                None,
+                &BTreeSet::from(["home/secret".into()])
+            )
+            .is_err()
+        );
     }
 
     /// A verified ancestry written beside the history repository must skip
@@ -1722,7 +1903,7 @@ mod tests {
             .commit_tree(&exposed, vec![&head], "plaintext after encryption")
             .unwrap();
         assert!(
-            audit_history(&repo, &exposed, &protected).is_err(),
+            audit_history(&repo, &exposed, None, &protected).is_err(),
             "a new protected plaintext version must still be refused"
         );
     }
@@ -1799,7 +1980,7 @@ mod tests {
             .unwrap();
         AUDITS.lock().unwrap().remove(repo.dir());
         assert!(
-            audit_history(&repo, &exposed, &grown).is_err(),
+            audit_history(&repo, &exposed, None, &grown).is_err(),
             "older plaintext on a newly protected path must be refused"
         );
 
@@ -1817,7 +1998,7 @@ mod tests {
             .unwrap();
         AUDITS.lock().unwrap().remove(repo.dir());
         assert!(
-            audit_history(&repo, &malformed_head, &protected).is_err(),
+            audit_history(&repo, &malformed_head, None, &protected).is_err(),
             "a malformed envelope must be refused"
         );
 

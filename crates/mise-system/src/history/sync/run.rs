@@ -640,7 +640,7 @@ fn sync_locked_waiting(
                     && let Some(head) =
                         repo.ref_oid(crate::history::shadow::HistoryRepo::HISTORY_REF)?
                 {
-                    audit_publication(repo, &head, tracked)?;
+                    audit_publication(repo, &head, upstream_commit.as_deref(), tracked)?;
                 }
                 continue;
             }
@@ -819,7 +819,12 @@ fn audit_publication(
     published: Option<&str>,
     tracked: &TrackedSet,
 ) -> Result<()> {
-    super::files::audit_history(repo, head, &publication_protected(repo, head, tracked)?)
+    super::files::audit_history(
+        repo,
+        head,
+        published,
+        &publication_protected(repo, head, tracked)?,
+    )
 }
 
 /// The encrypted paths the publish audit covers: the live tracked set plus
@@ -835,7 +840,12 @@ fn publication_protected(
         .iter()
         .filter(|entry| entry.policy.encrypt)
         .map(|entry| entry.tree_path(&entry.path))
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
 <<<<<<< b5f40e995877bbedcc6d8232bb7ac07775b99a8d
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+=======
+>>>>>>> origin/fix/audit-pinned-publish-bounded
         .collect::<Result<BTreeSet<_>>>()?;
     let objects = repo.gix()?;
     let commits = repo.rev_list(head, usize::MAX)?;
@@ -872,7 +882,7 @@ fn rerecord_unpublished(
         return Ok(false);
     };
     let protected = publication_protected(repo, &head, tracked)?;
-    if super::files::plaintext_versions(repo, &head, &protected)?.is_empty() {
+    if super::files::plaintext_versions(repo, &head, Some(upstream), &protected)?.is_empty() {
         return Ok(false);
     }
     let bases = repo.merge_bases(&head, upstream)?;
@@ -897,7 +907,7 @@ fn rerecord_unpublished(
     // Audited before anything moves. A commit the origin already has that is
     // refused, or a tip that fails itself, fails here too and is left as it is.
     let after = publication_protected(repo, &new, tracked)?;
-    if !super::files::plaintext_versions(repo, &new, &after)?.is_empty() {
+    if !super::files::plaintext_versions(repo, &new, Some(upstream), &after)?.is_empty() {
         return Ok(false);
     }
     repo.update_ref(&backup_name, &head, None)?;
@@ -919,6 +929,7 @@ fn unpublishable_ref(repo: &crate::history::shadow::HistoryRepo) -> Result<Strin
         name = format!("refs/mise/unpublishable/{stamp}-{attempt}");
     }
     Ok(name)
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
 ||||||| b64be56d2
         .collect::<Result<_>>()?;
     super::files::audit_history(repo, head, &protected)
@@ -926,6 +937,16 @@ fn unpublishable_ref(repo: &crate::history::shadow::HistoryRepo) -> Result<Strin
         .collect::<Result<_>>()?;
     super::files::audit_history(repo, head, published, &protected)
 >>>>>>> origin/fix/audit-unpublished-only
+||||||| merged common ancestors
+||||||||| b64be56d2
+        .collect::<Result<_>>()?;
+    super::files::audit_history(repo, head, &protected)
+=========
+        .collect::<Result<_>>()?;
+    super::files::audit_history(repo, head, published, &protected)
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/fix/audit-pinned-publish-bounded
 }
 
 fn lock_path(state_dir: &Path) -> PathBuf {
@@ -2220,7 +2241,26 @@ fn incoming_repository_tree_with(
         return Ok(None);
     }
     let (merged, conflicts) = repo.merge_tree(local, remote)?;
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
 <<<<<<< 22a7cd69240fc90059bcdaca846a154218644edf
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    // Git's object for a conflicted path is never a saved version: keep the
+    // local one until per-file reconciliation applies its own result.
+    let kept = conflicts
+        .iter()
+        .map(|path| {
+            Ok(crate::history::shadow::Overlay {
+                object: repo.object_at(local, path)?,
+                path: path.clone(),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let merged = repo.compose(&merged, &kept)?;
+||||||||| b64be56d2
+=========
+=======
+>>>>>>> origin/fix/audit-pinned-publish-bounded
     // Settling replaces Git's version of a conflicted path, so the merged tree
     // can equal the saved one; the merge still happened, and its tree is the
     // one to adopt.
@@ -2233,6 +2273,7 @@ fn incoming_repository_tree_with(
         &merged,
         conflicts,
     )?;
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
 ||||||| af6f6e57c
 =======
     // Git's object for a conflicted path is never a saved version: keep the
@@ -2248,6 +2289,10 @@ fn incoming_repository_tree_with(
         .collect::<Result<Vec<_>>>()?;
     let merged = repo.compose(&merged, &kept)?;
 >>>>>>> origin/fix/dot-encrypted-merge
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/fix/audit-pinned-publish-bounded
     let tree = tracked.manifest.write(repo, &merged)?;
     let roots = Roots::current();
     let exclude = tracked.exclude_set()?;
@@ -3586,6 +3631,20 @@ mod rejection_backoff_tests {
                 ("100644".into(), plain, PLAINTEXT_PATH.into()),
             ])
             .unwrap();
+        // The checkpoint enrolls the path unencrypted, as the origin held it.
+        let mut plain_manifest = Manifest::default();
+        plain_manifest
+            .enrollment
+            .push(crate::history::manifest::Enrollment {
+                path: PLAINTEXT_PATH.into(),
+                autosave: true,
+                encrypt: false,
+                allow_plaintext: None,
+                variants: vec![],
+                exclude: None,
+                include: None,
+            });
+        let plain_tree = plain_manifest.write(repo, &plain_tree).unwrap();
         let plaintext_commit = repo
             .commit_tree(&plain_tree, vec![&base], "plaintext checkpoint")
             .unwrap();
@@ -3735,24 +3794,28 @@ mod rejection_backoff_tests {
     }
 
     /// A refused version the origin already has is published history: it is
-    /// never rewritten, so the audit keeps refusing it as before.
+    /// never rewritten and never re-audited, so it does not block publishing
+    /// the encrypted version that follows it.
     #[test]
-    fn published_plaintext_is_still_refused() {
+    fn published_plaintext_does_not_block_the_encrypted_version_after_it() {
         let fixture = plaintext_history("published-plaintext", true);
         let repo = fixture.store.repo().unwrap();
-        let error = sync_locked(
+        let published = sync_locked(
             &fixture.store,
             &fixture.tracked,
             &publishing_strict(&fixture.origin),
         )
-        .expect_err("plaintext the origin already holds must still be refused");
-        assert!(format!("{error:#}").contains("cannot publish"), "{error:#}");
+        .expect("plaintext the origin already holds must not block publishing")
+        .published
+        .expect("the encrypted version was not published");
         assert_eq!(
-            repo.ref_oid(crate::history::shadow::HistoryRepo::HISTORY_REF)
+            published, fixture.tip,
+            "published history is kept, not rewritten"
+        );
+        assert!(
+            repo.rev_list(&published, usize::MAX)
                 .unwrap()
-                .as_deref(),
-            Some(fixture.tip.as_str()),
-            "a refused history is left as it was"
+                .contains(&fixture.plaintext_commit)
         );
         assert!(
             repo.list_refs("refs/mise/unpublishable/")

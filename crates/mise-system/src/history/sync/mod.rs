@@ -11,14 +11,30 @@ use eyre::{Result, bail};
 
 pub mod apply;
 mod directories;
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
 <<<<<<< 70977f98fd0d9f5e9ccd54eddd7dbd9ff5cf58e8
 pub mod files;
 ||||||| b64be56d2
 pub(crate) mod files;
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+pub mod files;
+||||||||| b64be56d2
+pub(crate) mod files;
+=========
+=======
+>>>>>>> origin/fix/audit-pinned-publish-bounded
 mod envelope_verdicts;
+<<<<<<< 4b6d238d5176fe822e94c4aee71c25e067280219
 pub(crate) mod files;
 >>>>>>> origin/perf/dotfiles-envelope-verdict-cache
+||||||| merged common ancestors
+pub(crate) mod files;
+>>>>>>>>> Temporary merge branch 2
+=======
+pub mod files;
+>>>>>>> origin/fix/audit-pinned-publish-bounded
 pub(crate) mod format;
 pub(crate) mod graph;
 mod key_merge;
