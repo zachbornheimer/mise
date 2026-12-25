@@ -3361,6 +3361,7 @@ impl HistoryRepo {
         std::fs::write(&b, base)?;
         std::fs::write(&o, ours)?;
         std::fs::write(&t, theirs)?;
+<<<<<<< cbbc6e35f2f6259e1df9aa3547a009347b68aa70
         let mut args = vec!["merge-file", "-p"];
         if union {
             args.push("--union");
@@ -3372,10 +3373,40 @@ impl HistoryRepo {
         );
         args.extend(["-L", "local", "-L", "base", "-L", "remote", &o, &b, &t]);
         let output = self.git.output_unchecked(PlumbingCall::new(args))?;
+||||||| c759f87ba
+        let output = self.git.output_unchecked(PlumbingCall::new([
+            "merge-file",
+            "-p",
+            "-L",
+            "local",
+            "-L",
+            "base",
+            "-L",
+            "remote",
+            &o.to_string_lossy(),
+            &b.to_string_lossy(),
+            &t.to_string_lossy(),
+        ]))?;
+=======
+        let output = self.git.output_unchecked(PlumbingCall::new([
+            "merge-file",
+            "-p",
+            "--diff3",
+            "-L",
+            "local",
+            "-L",
+            "base",
+            "-L",
+            "remote",
+            &o.to_string_lossy(),
+            &b.to_string_lossy(),
+            &t.to_string_lossy(),
+        ]))?;
+>>>>>>> origin/fix/keep-both-additions-01a1fb11
         // exit status is the number of conflicts; negative on error
         match output.status.code() {
             Some(0) => Ok(Some(output.stdout)),
-            Some(code) if code > 0 => Ok(None),
+            Some(code) if code > 0 => Ok(Self::keep_disjoint_additions(&output.stdout)),
             _ => bail!(
                 "git merge-file failed: {}",
                 String::from_utf8_lossy(&output.stderr).trim()
@@ -3383,6 +3414,7 @@ impl HistoryRepo {
         }
     }
 
+<<<<<<< cbbc6e35f2f6259e1df9aa3547a009347b68aa70
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
     /// Copies every ref (and the objects behind them) into the repository at
     /// `destination`, as a `+refs/*:refs/*` fetch would. The refspec's globs
@@ -3413,6 +3445,38 @@ impl HistoryRepo {
 ||||||| 834d2f640
     /// Runs a network command with the user's git configuration.
 =======
+||||||| c759f87ba
+=======
+    /// Two machines appended different lines at the same spot. `git merge-file`
+    /// reports a conflict whose base side is empty, which is not a clash: neither
+    /// side deleted or changed anything the other kept. Both additions stand, in
+    /// local-then-remote order. A conflict whose base side holds text is a real
+    /// clash and stays one.
+    fn keep_disjoint_additions(merged: &[u8]) -> Option<Vec<u8>> {
+        let text = std::str::from_utf8(merged).ok()?;
+        if !text.contains("<<<<<<< local\n") {
+            return None;
+        }
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(start) = rest.find("<<<<<<< local\n") {
+            out.push_str(&rest[..start]);
+            let body = &rest[start + "<<<<<<< local\n".len()..];
+            let (local, after_local) = body.split_once("||||||| base\n")?;
+            let (base, after_base) = after_local.split_once("=======\n")?;
+            let (remote, after) = after_base.split_once(">>>>>>> remote\n")?;
+            if !base.is_empty() {
+                return None;
+            }
+            out.push_str(local);
+            out.push_str(remote);
+            rest = after;
+        }
+        out.push_str(rest);
+        Some(out.into_bytes())
+    }
+
+>>>>>>> origin/fix/keep-both-additions-01a1fb11
     /// Runs a network command with the user's git configuration, bounded
     /// by `history.network_timeout`. `0` waits without a limit.
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
