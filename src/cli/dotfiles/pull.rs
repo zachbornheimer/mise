@@ -92,6 +92,7 @@ pub(crate) struct DotfilesPull {
     #[usage(long, conflicts = "take_remote_all")]
     keep_local_all: bool,
 
+<<<<<<< HEAD
     /// With `--dry-run`, print the plan as JSON
     ///
     /// Prints `{"paths": [...]}`, one object per path with its `path`, its
@@ -101,6 +102,15 @@ pub(crate) struct DotfilesPull {
     /// `needs-adoption` or `same-hunk`), and its `group`.
     #[usage(long, requires = "dry_run")]
     json: bool,
+=======
+    /// Wait this long for a running sync or pull instead of failing
+    ///
+    /// Accepts a duration such as `90s`, `5m` or `1h` (at most one hour).
+    /// Without it the wait is `history.lock_wait`, 30 seconds by default;
+    /// `0` fails at once. The refusal names the holder either way.
+    #[usage(long, value_name = "DURATION")]
+    wait: Option<String>,
+>>>>>>> 050744bb2bfcf24b4e88bf17ba7748847f31474d
 }
 
 impl DotfilesPull {
@@ -108,7 +118,7 @@ impl DotfilesPull {
         if !crate::config::Settings::get().history.enabled {
             bail!("history is disabled (history.enabled = false)");
         }
-        let (store, tracked, _) = super::history::open().await?;
+        let (store, tracked) = super::history::open_store().await?;
         if let Some(reason) = store.unavailable() {
             bail!("cannot apply: {reason}");
         }
@@ -124,7 +134,15 @@ impl DotfilesPull {
                 keep_local_all: self.keep_local_all,
                 automatic: false,
                 plan_only: false,
+<<<<<<< HEAD
                 json: self.json,
+=======
+                wait: self
+                    .wait
+                    .as_deref()
+                    .map(crate::system::history::scope::parse_lock_wait)
+                    .transpose()?,
+>>>>>>> 050744bb2bfcf24b4e88bf17ba7748847f31474d
             },
         )
         .await?;
