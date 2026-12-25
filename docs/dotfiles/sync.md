@@ -339,6 +339,7 @@ mise checks the plan again before it continues, and a
 newer local or remote edit can cancel a decision, in which case you choose
 again.
 
+<<<<<<< b7345ef4d0a621fe93f817fcd34af2ce221bdc3c
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
 Invalid incoming configuration, an unsafe local path, or staged Git changes in
 your own checkout of a tracked path also block the whole batch (commit or
@@ -389,6 +390,23 @@ successful application. A few conflicts cannot be resolved with `pull`, such
 as changes to tracking or encryption settings or inactive platform variants.
 Histories with several Git merge bases are merged from the enrollment those
 bases share, so an independent addition from any base is kept. A path both
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+Invalid incoming configuration or an unsafe local path also blocks the whole
+batch; `mise dot status` and `mise doctor` name the paths and the last
+successful application. A few conflicts cannot be resolved with `pull`, such
+as changes to tracking or encryption settings or inactive platform variants.
+Histories with several Git merge bases are merged from the enrollment those
+bases share, so an independent addition from any base is kept. A path both
+=======
+Invalid incoming configuration, an unsafe local path, or staged Git changes in
+your own checkout of a tracked path also block the whole batch (commit or
+unstage them first); `mise dot status` and `mise doctor` name the paths and
+the last successful application. A few conflicts cannot be resolved with
+`pull`, such as changes to tracking or encryption settings or inactive platform
+variants. Histories with several Git merge bases are merged from the enrollment
+those bases share, so an independent addition from any base is kept. A path both
+>>>>>>> origin/fix/cold-history-recovery
 sides changed, including the bases themselves, stays a conflict that names
 the path. A history whose bases share no ancestry cannot be merged; `mise
 dot status` then prints the manual reconciliation. `mise dot conflicts`
