@@ -44,11 +44,11 @@ impl HistoryShow {
         {
             return Ok(());
         }
-        let (store, _tracked, entries) = super::open().await?;
+        let store = crate::system::history::checkpoint::Store::open()?;
         let path = self.path.as_deref().map(display_arg);
-        let entry = super::resolve(
+        let entry = crate::system::history::resolve_in(
+            store.state_dir(),
             self.reference.as_deref().unwrap_or("latest"),
-            &entries,
             path.as_deref(),
         )?;
         if self.json {
@@ -72,20 +72,20 @@ impl HistoryShow {
             );
             miseprintln!("  Command:     mise {}", operation.command);
             if let Some(before) = &operation.before
-                && let Some(before) = entries
-                    .iter()
-                    .find(|entry| &entry.checkpoint.uuid == before)
+                && let Some(before) =
+                    crate::system::history::entry_by_uuid_in(store.state_dir(), before)?
             {
                 miseprintln!("  Before:      checkpoint {}", before.id);
             }
             for source in &operation.sources {
-                let label = entries
-                    .iter()
-                    .find(|entry| entry.checkpoint.uuid == source.checkpoint)
-                    .map(|entry| format!("checkpoint {}", entry.id))
-                    .unwrap_or_else(|| {
-                        format!("checkpoint {} (unavailable)", short(&source.checkpoint))
-                    });
+                let label = crate::system::history::entry_by_uuid_in(
+                    store.state_dir(),
+                    &source.checkpoint,
+                )?
+                .map(|entry| format!("checkpoint {}", entry.id))
+                .unwrap_or_else(|| {
+                    format!("checkpoint {} (unavailable)", short(&source.checkpoint))
+                });
                 miseprintln!("  Source:      {label}: {}", source.paths.join(", "));
             }
             if let Some(message) = &operation.message {
