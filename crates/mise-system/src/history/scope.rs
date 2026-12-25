@@ -1175,6 +1175,11 @@ pub(crate) fn try_operation_lock(
     store: &Store,
     tracked: &TrackedSet,
 ) -> Result<Option<fslock::LockFile>> {
+    // a command queued for the lock goes first: a background capture that
+    // slipped in each time the lock came free kept it waiting until it failed
+    if queue_waiting(store.state_dir())? {
+        return Ok(None);
+    }
     let Some(lock) = LockFile::at(&store::operation_lock_in(store.state_dir())).try_lock()? else {
         return Ok(None);
     };
@@ -1264,12 +1269,28 @@ pub async fn hold_operation_lock() -> Result<OperationLockGuard> {
 fn acquire_operation_lock(store: &Store, wait: std::time::Duration) -> Result<fslock::LockFile> {
     let state_dir = store.state_dir();
     let path = store::operation_lock_in(state_dir);
+    // A caller that does not wait never jumps the queue: it is busy while
+    // anyone is queued, as when the lock itself is held.
+    if wait.is_zero() {
+        if !queue_waiting(state_dir)?
+            && let Some(lock) = LockFile::at(&path).try_lock()?
+        {
+            return Ok(lock);
+        }
+        return Err(OperationLockBusy(store::read_marker_in(state_dir)?).into());
+    }
+    // Waiters queue in arrival order. Polling alone let whoever happened to
+    // look first win each time the lock came free, so a command could lose
+    // to a stream of background saves until its wait ran out.
+    let ticket = Ticket::take(state_dir)?;
     // a running operation (the watcher applying incoming changes, say) is
     // usually over in moments: wait for it a bounded while before failing
     let deadline = std::time::Instant::now() + wait;
     let mut announced = false;
     let lock = loop {
-        if let Some(lock) = LockFile::at(&path).try_lock()? {
+        if ticket.is_first()?
+            && let Some(lock) = LockFile::at(&path).try_lock()?
+        {
             break lock;
         }
         let marker = store::read_marker_in(state_dir)?;
@@ -1287,7 +1308,91 @@ fn acquire_operation_lock(store: &Store, wait: std::time::Duration) -> Result<fs
         }
         std::thread::sleep(OPERATION_LOCK_POLL);
     };
+    drop(ticket);
     Ok(lock)
+}
+
+/// The directory of tickets for the operation lock, one per waiting process.
+fn queue_dir(state_dir: &Path) -> PathBuf {
+    store::store_dir_in(state_dir).join("operation.queue")
+}
+
+/// A place in the queue for the operation lock, held for as long as this
+/// process waits. The ticket file's name orders the queue; its lock says the
+/// waiter is alive, so a killed waiter's ticket is skipped and removed.
+struct Ticket {
+    _lock: fslock::LockFile,
+    path: PathBuf,
+}
+
+impl Ticket {
+    fn take(state_dir: &Path) -> Result<Self> {
+        let dir = queue_dir(state_dir);
+        std::fs::create_dir_all(&dir)?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let name = format!("{now:032}-{:010}", std::process::id());
+        // Locked before it is visible: another waiter that found the file
+        // unlocked would take it for a dead waiter's and remove it.
+        let hidden = dir.join(format!(".{name}"));
+        let Some(lock) = LockFile::at(&hidden).try_lock()? else {
+            bail!("cannot queue for the history operation lock");
+        };
+        let path = dir.join(&name);
+        std::fs::rename(&hidden, &path)?;
+        Ok(Self { _lock: lock, path })
+    }
+
+    /// Whether no live ticket is ahead of this one.
+    fn is_first(&self) -> Result<bool> {
+        let dir = self.path.parent().expect("a ticket lives in the queue");
+        let mine = self.path.file_name().expect("a ticket has a name");
+        Ok(live_tickets(dir)?
+            .into_iter()
+            .all(|ticket| ticket.as_os_str() >= mine))
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// The names of the tickets whose waiters are alive. A ticket whose lock is
+/// free belongs to a waiter that died; it is removed while that lock is held,
+/// so no live waiter's ticket is ever removed.
+fn live_tickets(dir: &Path) -> Result<Vec<std::ffi::OsString>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(err) => return Err(err.into()),
+    };
+    let mut live = vec![];
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.as_encoded_bytes().starts_with(b".") {
+            continue;
+        }
+        match LockFile::at(&entry.path()).try_lock() {
+            Ok(Some(_dead)) => {
+                let _ = std::fs::remove_file(entry.path());
+            }
+            Ok(None) => live.push(name),
+            // removed by its waiter between listing and locking
+            Err(_) if !entry.path().exists() => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(live)
+}
+
+/// Whether any process is queued for the operation lock.
+fn queue_waiting(state_dir: &Path) -> Result<bool> {
+    Ok(!live_tickets(&queue_dir(state_dir))?.is_empty())
 }
 
 /// How long an operation waits for a running one (`history.lock_wait`), and
@@ -1528,6 +1633,49 @@ fn outcome_trigger(kind: OperationKind) -> Trigger {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A waiter queued for the operation lock is served before a caller that
+    /// only tries it, and before a waiter that arrived later; a dead waiter's
+    /// ticket holds nobody up.
+    #[test]
+    fn the_operation_lock_serves_queued_waiters_first() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let store = Store::open_in(temp.path())?;
+        let state = store.state_dir();
+        std::fs::create_dir_all(queue_dir(state))?;
+        // a ticket left by a killed waiter: present, but its lock is free
+        std::fs::write(queue_dir(state).join(format!("{:032}-0000000001", 0)), "")?;
+        assert!(
+            !queue_waiting(state)?,
+            "a dead waiter's ticket is not a queue"
+        );
+
+        let first = Ticket::take(state)?;
+        let second = Ticket::take(state)?;
+        assert!(first.is_first()?);
+        assert!(
+            !second.is_first()?,
+            "a later waiter waits for an earlier one"
+        );
+        assert!(
+            acquire_operation_lock(&store, std::time::Duration::ZERO).is_err(),
+            "a caller that does not wait never jumps the queue"
+        );
+        drop(first);
+        assert!(second.is_first()?);
+        drop(second);
+        let held = acquire_operation_lock(&store, std::time::Duration::ZERO)?;
+        assert!(
+            acquire_operation_lock(&store, std::time::Duration::from_millis(300)).is_err(),
+            "a held lock still times a waiter out"
+        );
+        drop(held);
+        assert!(
+            !queue_waiting(state)?,
+            "a waiter that gave up leaves the queue"
+        );
+        Ok(())
+    }
 
     #[test]
     fn a_capture_is_alive_while_its_lock_is_held() -> Result<()> {
