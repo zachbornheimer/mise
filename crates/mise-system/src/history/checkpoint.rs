@@ -1524,7 +1524,15 @@ impl Store {
             );
             // the commit cache is derived from Git, which cannot hold a mode
             // the manifest does not enroll; the local record still can
-            if let Some(previous) = store::read_meta_cache_in(&self.state_dir, &checkpoint.uuid)? {
+            // reading the manifest dominated a full rebuild; only a mode the
+            // commit lacks needs it
+            if let Some(previous) = store::read_meta_cache_in(&self.state_dir, &checkpoint.uuid)?
+                && !previous
+                    .tree
+                    .modes
+                    .keys()
+                    .all(|display| checkpoint.tree.modes.contains_key(display))
+            {
                 retain_unenrolled_modes(&mut checkpoint, &previous.tree.modes, repo, &commit)?;
             }
             if let Some(annotations) = annotations.get(&commit) {
@@ -1708,14 +1716,6 @@ fn retain_unenrolled_modes(
     repo: &HistoryRepo,
     commit: &str,
 ) -> Result<()> {
-    // a full rebuild calls this for every checkpoint, and reading the
-    // manifest dominated it; only a mode the commit lacks needs the manifest
-    if captured
-        .keys()
-        .all(|display| checkpoint.tree.modes.contains_key(display))
-    {
-        return Ok(());
-    }
     let Some(manifest) = super::manifest::Manifest::read(repo, commit)? else {
         return Ok(());
     };
