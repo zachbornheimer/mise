@@ -101,6 +101,14 @@ pub(crate) struct DotfilesPull {
     /// `needs-adoption` or `same-hunk`), and its `group`.
     #[usage(long, requires = "dry_run")]
     json: bool,
+
+    /// Wait this long for a running sync or pull instead of failing
+    ///
+    /// Accepts a duration such as `90s`, `5m` or `1h` (at most one hour).
+    /// Without it the wait is `history.lock_wait`, 30 seconds by default;
+    /// `0` fails at once. The refusal names the holder either way.
+    #[usage(long, value_name = "DURATION")]
+    wait: Option<String>,
 }
 
 impl DotfilesPull {
@@ -108,7 +116,7 @@ impl DotfilesPull {
         if !crate::config::Settings::get().history.enabled {
             bail!("history is disabled (history.enabled = false)");
         }
-        let (store, tracked, _) = super::history::open().await?;
+        let (store, tracked) = super::history::open_store().await?;
         if let Some(reason) = store.unavailable() {
             bail!("cannot apply: {reason}");
         }
@@ -125,6 +133,11 @@ impl DotfilesPull {
                 automatic: false,
                 plan_only: false,
                 json: self.json,
+                wait: self
+                    .wait
+                    .as_deref()
+                    .map(crate::system::history::scope::parse_lock_wait)
+                    .transpose()?,
             },
         )
         .await?;
