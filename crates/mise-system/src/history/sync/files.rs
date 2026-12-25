@@ -6,6 +6,7 @@ use std::sync::{LazyLock, Mutex};
 use eyre::{Result, WrapErr, bail};
 use serde::{Deserialize, Serialize};
 
+use super::envelope_verdicts::EnvelopeVerdicts;
 use super::{layout, reconcile::Object};
 use crate::history::shadow::HistoryRepo;
 use mise_util::agecrypt;
@@ -179,6 +180,7 @@ fn audit_history_cached(
     }
     let inspected = commits.len();
     let mut checked = BTreeSet::new();
+    let mut verdicts = EnvelopeVerdicts::load(repo);
     if !protected.is_empty() {
         repo.visit_paths_in_open(&objects, &commits, &protected, |commit, entry| {
             if !checked.insert((entry.path.clone(), entry.mode.clone(), entry.oid.clone())) {
@@ -186,6 +188,7 @@ fn audit_history_cached(
             }
             let path = entry.path;
             let object = (entry.mode, entry.oid);
+<<<<<<< 70977f98fd0d9f5e9ccd54eddd7dbd9ff5cf58e8
 <<<<<<< 80dd271f7f7e10a58dab05283f1351967ef4bbf7
 <<<<<<< 22a7cd69240fc90059bcdaca846a154218644edf
             let valid = envelope_in(repo, &objects, &object, agecrypt::MAX_ENCRYPTED_BYTES)?
@@ -217,6 +220,24 @@ let valid = match envelope(repo, &object, agecrypt::MAX_ENCRYPTED_BYTES) {
                 }
             };
 >>>>>>> origin/fix/dot-encrypted-merge
+||||||| b64be56d2
+            let valid =
+                envelope(repo, &object, agecrypt::MAX_ENCRYPTED_BYTES)?.is_some_and(|outer| {
+                    outer.path == path
+                        && matches!(outer.mode.as_str(), "100644" | "100755" | "120000")
+                        && outer.ciphertext.0.starts_with(b"age-encryption.org/v1\n")
+                });
+=======
+            let valid = verdicts.accepted(&path, &object.0, &object.1, || {
+                Ok(
+                    envelope(repo, &object, agecrypt::MAX_ENCRYPTED_BYTES)?.is_some_and(|outer| {
+                        outer.path == path
+                            && matches!(outer.mode.as_str(), "100644" | "100755" | "120000")
+                            && outer.ciphertext.0.starts_with(b"age-encryption.org/v1\n")
+                    }),
+                )
+            })?;
+>>>>>>> origin/perf/dotfiles-envelope-verdict-cache
             if !valid {
                 bail!(
                     "cannot publish: encrypted path {path} has an unencrypted or invalid version in commit {commit}; encrypting the latest version does not erase earlier plaintext. Remove that history before pushing, or use `mise dot sync --allow-plaintext-history` to publish it anyway",
@@ -247,6 +268,7 @@ let valid = match envelope(repo, &object, agecrypt::MAX_ENCRYPTED_BYTES) {
             Ok(())
         })?;
     }
+<<<<<<< 70977f98fd0d9f5e9ccd54eddd7dbd9ff5cf58e8
     // A walk that found a refused version proves nothing about this head.
     if found.is_empty() {
         remember_ancestry(repo, head, protected);
@@ -297,6 +319,10 @@ fn remember_ancestry(repo: &HistoryRepo, head: &str, protected: BTreeSet<String>
         head: head.into(),
         protected,
     };
+||||||| b64be56d2
+=======
+    verdicts.save();
+>>>>>>> origin/perf/dotfiles-envelope-verdict-cache
     if let Ok(mut cache) = AUDITS.lock() {
         // One watcher normally uses one repository. Bound temporary onboarding
         // probes without adding another durable history or state file.

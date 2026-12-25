@@ -11,7 +11,14 @@ use eyre::{Result, bail};
 
 pub mod apply;
 mod directories;
+<<<<<<< 70977f98fd0d9f5e9ccd54eddd7dbd9ff5cf58e8
 pub mod files;
+||||||| b64be56d2
+pub(crate) mod files;
+=======
+mod envelope_verdicts;
+pub(crate) mod files;
+>>>>>>> origin/perf/dotfiles-envelope-verdict-cache
 pub(crate) mod format;
 pub(crate) mod graph;
 mod key_merge;
