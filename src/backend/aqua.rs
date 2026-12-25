@@ -454,38 +454,14 @@ impl Backend for AquaBackend {
         let target = PlatformTarget::from_current();
         let (target_os, target_arch) = Self::to_aqua_platform(&target);
         let target_libc = Self::target_variant_libc(&target, None);
-        let mut versions = Vec::new();
-        for (tag, created_at, prerelease) in listed.tags.into_iter().rev() {
-            let (version, versioned_pkg) = match versioned_package_from_tag(
-                &pkg,
-                &tag,
-                target_os,
-                target_arch,
-                target_libc.as_deref(),
-            ) {
-                Ok(Some(versioned)) => versioned,
-                Ok(None) => continue,
-                Err(e) => {
-                    warn!("[{}] aqua version filter error: {e}", self.ba());
-                    continue;
-                }
-            };
-
-            // Validate the package has assets
-            if package_has_asset(&versioned_pkg) {
-                let release_url = format!(
-                    "https://github.com/{}/{}/releases/tag/{}",
-                    pkg.repo_owner, pkg.repo_name, tag
-                );
-                versions.push(VersionInfo {
-                    version,
-                    created_at,
-                    release_url: Some(release_url),
-                    prerelease,
-                    ..Default::default()
-                });
-            }
-        }
+        let versions = listed_versions_for_target(
+            &self.id,
+            &pkg,
+            listed.tags,
+            target_os,
+            target_arch,
+            target_libc.as_deref(),
+        );
         Ok((versions, listed.incomplete))
     }
 
@@ -527,7 +503,9 @@ impl Backend for AquaBackend {
             ) else {
                 continue;
             };
-            if v != version || !package_has_asset(&versioned_pkg) {
+            if v != version
+                || !package_installable_on_platform(&versioned_pkg, target_os, target_arch)
+            {
                 continue;
             }
             match tag_release_date(&pkg, &versioned_pkg, &tag).await {
@@ -6027,6 +6005,53 @@ fn package_has_asset(pkg: &AquaPackage) -> bool {
     !pkg.no_asset.unwrap_or(false) && pkg.error_message.is_none()
 }
 
+/// Whether the registry lists `pkg` for the target: it has an asset, and its
+/// `supported_envs` (already carrying any version or platform override for the
+/// tag) covers the target OS and architecture.
+fn package_installable_on_platform(pkg: &AquaPackage, target_os: &str, target_arch: &str) -> bool {
+    package_has_asset(pkg) && is_platform_supported(&pkg.supported_envs, target_os, target_arch)
+}
+
+/// The tags that list as installable versions on the target: each tag maps to a
+/// version whose package has an asset and supports the target's platform. A
+/// release the platform has no build for is not a candidate there (`latest`,
+/// `mise outdated`, `mise up --bump`).
+fn listed_versions_for_target(
+    label: &str,
+    pkg: &AquaPackage,
+    tags: Vec<DatedTag>,
+    target_os: &str,
+    target_arch: &str,
+    target_libc: Option<&str>,
+) -> Vec<VersionInfo> {
+    let mut versions = Vec::new();
+    for (tag, created_at, prerelease) in tags.into_iter().rev() {
+        let (version, versioned_pkg) =
+            match versioned_package_from_tag(pkg, &tag, target_os, target_arch, target_libc) {
+                Ok(Some(versioned)) => versioned,
+                Ok(None) => continue,
+                Err(e) => {
+                    warn!("[{label}] aqua version filter error: {e}");
+                    continue;
+                }
+            };
+        if package_installable_on_platform(&versioned_pkg, target_os, target_arch) {
+            let release_url = format!(
+                "https://github.com/{}/{}/releases/tag/{}",
+                pkg.repo_owner, pkg.repo_name, tag
+            );
+            versions.push(VersionInfo {
+                version,
+                created_at,
+                release_url: Some(release_url),
+                prerelease,
+                ..Default::default()
+            });
+        }
+    }
+    versions
+}
+
 /// Describe the release GitHub marks as "Latest" for the fast path in
 /// [`Backend::latest_stable_version_info`].
 ///
@@ -6049,7 +6074,7 @@ fn marked_release_version_info(
     else {
         return Ok(None);
     };
-    if !package_has_asset(&versioned_pkg) {
+    if !package_installable_on_platform(&versioned_pkg, target_os, target_arch) {
         return Ok(None);
     }
     Ok(Some(VersionInfo {
@@ -6107,8 +6132,8 @@ async fn get_tags_with_release_dates(pkg: &AquaPackage) -> Result<ListedTags> {
                     target_libc.as_deref(),
                 )
                 .ok()??;
-                // Versions that are not listed need no date
-                if !package_has_asset(&versioned_pkg) {
+                // Versions that are not listed on this platform need no date
+                if !package_installable_on_platform(&versioned_pkg, target_os, target_arch) {
                     return None;
                 }
                 Some((tag.clone(), release_repo(&versioned_pkg)?))
@@ -6152,7 +6177,9 @@ async fn get_tags_with_release_dates(pkg: &AquaPackage) -> Result<ListedTags> {
             versioned_package_from_tag(pkg, tag, target_os, target_arch, target_libc.as_deref())
                 .ok()
                 .flatten()
-                .filter(|(_, versioned_pkg)| package_has_asset(versioned_pkg))
+                .filter(|(_, versioned_pkg)| {
+                    package_installable_on_platform(versioned_pkg, target_os, target_arch)
+                })
                 .map(|(version, _)| version)
         });
         return Ok(ListedTags {
@@ -7878,6 +7905,64 @@ asset: tool.tar.gz
     }
 
     #[test]
+    fn test_package_installable_on_platform_honors_supported_envs() {
+        let pkg = pkg_from_yaml(
+            r#"
+type: github_release
+repo_owner: owner
+repo_name: repo
+asset: tool.tar.gz
+supported_envs: [darwin]
+"#,
+        );
+        assert!(package_installable_on_platform(&pkg, "darwin", "arm64"));
+        assert!(!package_installable_on_platform(&pkg, "linux", "amd64"));
+
+        let mut no_asset = pkg.clone();
+        no_asset.no_asset = Some(true);
+        assert!(!package_installable_on_platform(
+            &no_asset, "darwin", "arm64"
+        ));
+    }
+
+    /// A version whose own recipe drops this platform's build (tailscale
+    /// v1.106.7 is macOS-only while Linux stays on v1.106.6) must not be
+    /// listed as a candidate here; listing it made `mise up --bump` pick a
+    /// version it could not install.
+    #[test]
+    fn test_listed_versions_skip_platform_unsupported_versions() {
+        let pkg = pkg_from_yaml(
+            r#"
+type: github_release
+repo_owner: owner
+repo_name: repo
+asset: tool.tar.gz
+supported_envs: [linux, darwin]
+version_constraint: "false"
+version_overrides:
+  - version_constraint: Version == "v1.106.7"
+    supported_envs: [darwin]
+  - version_constraint: "true"
+    supported_envs: [linux, darwin]
+"#,
+        );
+        let tags = || {
+            vec![
+                ("v1.106.7".to_string(), None, Some(false)),
+                ("v1.106.6".to_string(), None, Some(false)),
+            ]
+        };
+
+        let linux = listed_versions_for_target("tailscale", &pkg, tags(), "linux", "amd64", None);
+        let versions: Vec<_> = linux.into_iter().map(|v| v.version).collect();
+        assert_eq!(versions, vec!["1.106.6"]);
+
+        let darwin = listed_versions_for_target("tailscale", &pkg, tags(), "darwin", "arm64", None);
+        let versions: Vec<_> = darwin.into_iter().map(|v| v.version).collect();
+        assert_eq!(versions, vec!["1.106.6", "1.106.7"]);
+    }
+
+    #[test]
     fn test_marked_release_version_info_skips_uninstallable_releases() {
         let filtered = pkg_from_yaml(
             r#"
@@ -7918,6 +8003,46 @@ no_asset: true
             )
             .unwrap()
             .is_none()
+        );
+
+        let platform_override = pkg_from_yaml(
+            r#"
+type: github_release
+repo_owner: owner
+repo_name: repo
+asset: tool.tar.gz
+supported_envs: [linux, darwin]
+version_constraint: "false"
+version_overrides:
+  - version_constraint: Version == "v1.106.7"
+    supported_envs: [darwin]
+  - version_constraint: "true"
+    supported_envs: [linux, darwin]
+"#,
+        );
+        assert!(
+            marked_release_version_info(
+                &platform_override,
+                &marked_release("v1.106.7", Some("2026-12-16T21:35:46Z")),
+                "linux",
+                "amd64",
+                None,
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert_eq!(
+            marked_release_version_info(
+                &platform_override,
+                &marked_release("v1.106.7", Some("2026-12-16T21:35:46Z")),
+                "darwin",
+                "arm64",
+                None,
+            )
+            .unwrap()
+            .unwrap()
+            .version,
+            "1.106.7"
         );
     }
 
