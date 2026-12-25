@@ -1,5 +1,37 @@
 # Changelog
 
+## [2026.12.19](https://github.com/jdx/mise/releases/tag/v2026.12.19) - 2026-12-25
+
+### 🚀 Features
+
+- **(audit)** add --inactive to check every installed version by @jdx in [#17555](https://github.com/jdx/mise/pull/17555)
+- **(bootstrap)** add keep_alive_crashed to launchd agents and daemons by @jdx in [#17556](https://github.com/jdx/mise/pull/17556)
+- **(skills)** change the frontmatter of skills from npm packages by @jdx in [#17551](https://github.com/jdx/mise/pull/17551)
+
+### 🐛 Bug Fixes
+
+- **(aqua)** install foundry and buildkit when GitHub attestations are off by @jdx in [#17550](https://github.com/jdx/mise/pull/17550)
+- **(bootstrap)** tell package manager plugins to refresh metadata on upgrade by @jdx in [#17564](https://github.com/jdx/mise/pull/17564)
+- **(github)** apply changed tool options to an installed version by @jdx in [#17552](https://github.com/jdx/mise/pull/17552)
+- **(install)** write every project's lockfile with --monorepo by @jdx in [#17525](https://github.com/jdx/mise/pull/17525)
+- **(nix)** build packages that use a file from a flake input by @jdx in [#17540](https://github.com/jdx/mise/pull/17540)
+- **(pypi)** explain uv failures when an index has no upload dates by @jdx in [#17554](https://github.com/jdx/mise/pull/17554)
+- **(use)** keep a tool's options when --path names a config outside the current directory by @jdx in [#17541](https://github.com/jdx/mise/pull/17541)
+
+### 🧪 Testing
+
+- **(nix)** run the sandboxed build tests in CI and fix three of them by @jdx in [#17542](https://github.com/jdx/mise/pull/17542)
+- **(upgrade)** stop test_upgrade_pr failing when two runs share a second by @jdx in [#17545](https://github.com/jdx/mise/pull/17545)
+
+### 📦️ Dependency Updates
+
+- upgrade aube tools and dependencies by @jdx-aube-lock[bot] in [#17547](https://github.com/jdx/mise/pull/17547)
+- update cargo-jdx dependencies by @jdx-aube-lock[bot] in [#17548](https://github.com/jdx/mise/pull/17548)
+
+### Security
+
+- **(config)** require trust for git describe names of Git-installed tools by @jdx in [#17553](https://github.com/jdx/mise/pull/17553)
+
 ## [2026.12.18](https://github.com/jdx/mise/releases/tag/v2026.12.18) - 2026-12-25
 
 ### 🚀 Features
