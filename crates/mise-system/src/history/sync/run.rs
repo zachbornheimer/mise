@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::SyncMode;
 use super::format::{self, RepoState};
 use super::layout::{Located, Roots, is_configuration};
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< eac3d87293e1aa077d733edd7633e51efb388587
 use super::network::{PUSHING_REF, PushOutcome, Remote, UPSTREAM_REF};
 ||||||| merged common ancestors
@@ -27,6 +28,19 @@ use super::publish_skip_reason::PublishSkip;
 ||||||| b64be56d2
 =======
 >>>>>>> origin/fix/audit-unpublished-only
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+use super::network::{PushOutcome, Remote, UPSTREAM_REF};
+use super::publish_skip_reason::PublishSkip;
+||||||||| abb46aeb8
+use super::network::{PushOutcome, Remote, UPSTREAM_REF};
+=========
+use super::network::{PUSHING_REF, PushOutcome, Remote, UPSTREAM_REF};
+>>>>>>>>> Temporary merge branch 2
+=======
+use super::network::{PUSHING_REF, PushOutcome, Remote, UPSTREAM_REF};
+use super::publish_skip_reason::PublishSkip;
+>>>>>>> origin/local/assembly-api-repair
 use super::reconcile::{self, Conflict, Object, PathPlan};
 use super::{publish, share, state};
 use crate::history::checkpoint::Store;
@@ -342,7 +356,7 @@ fn head_moved(
 
 /// Runs one synchronization.
 pub fn sync(store: &Store, tracked: &TrackedSet, request: &SyncRequest) -> Result<SyncOutcome> {
-    let asked = chrono::Utc::now();
+    let asked = jiff::Timestamp::now();
     let _sync_lock = if request.queue {
         match lock_in(store.state_dir()) {
             Ok(lock) => lock,
@@ -373,7 +387,7 @@ fn wait_in_line(
     store: &Store,
     tracked: &TrackedSet,
     request: &SyncRequest,
-    asked: chrono::DateTime<chrono::Utc>,
+    asked: jiff::Timestamp,
 ) -> Result<Queued> {
     // a dry run, an offline sync and a sync to another origin are not the
     // sync whose result another one reports, so they only wait
@@ -424,14 +438,14 @@ fn wait_in_line(
 fn covered(
     store: &Store,
     status: &SyncStatus,
-    asked: chrono::DateTime<chrono::Utc>,
+    asked: jiff::Timestamp,
     pinned: Option<&str>,
     publishes: bool,
 ) -> Result<Option<SyncOutcome>> {
     let fetched_since_asked = status
         .last_fetch
         .as_deref()
-        .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+        .and_then(|at| at.parse::<jiff::Timestamp>().ok())
         .is_some_and(|at| at >= asked);
     if !fetched_since_asked || status.last_error.is_some() {
         return Ok(None);
@@ -519,7 +533,17 @@ fn sync_locked_waiting(
             // a branch that vanished from a repository this machine had
             // synced with is not an empty upstream: reading it as one would
             // queue the deletion of every file it held
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+            let found = remote.fetch(&origin.branch)?;
+            after_fetch(&origin.url);
+||||||||| abb46aeb8
+            let found = remote.fetch(&origin.branch)?;
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
             let format = repo.object_format()?;
             let fetched = crate::history::convert::fetch(store, &remote, &origin.branch, false);
             // a conversion moved the recorded status to the new ids, even
@@ -530,12 +554,18 @@ fn sync_locked_waiting(
                 status_unread = false;
             }
             let found = fetched?;
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
             let found = remote.fetch(&origin.branch)?;
 =======
             let found = remote.fetch(&origin.branch)?;
             after_fetch(&origin.url);
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+            after_fetch(&origin.url);
+>>>>>>> origin/local/assembly-api-repair
             if !found && status.upstream_commit.is_some() {
                 bail!(
                     "the setup branch `{}` is not at {} any more (renamed, or deleted?); nothing was changed. `mise dot origin set {} --branch <name>` follows a renamed branch",
@@ -743,6 +773,7 @@ fn sync_locked_waiting(
                     )?;
                     break;
                 }
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
                 // origin answered: the commit is not there
                 PushOutcome::Rejected(reason) if attempts < PUSH_RETRIES => {
@@ -752,12 +783,31 @@ fn sync_locked_waiting(
                 PushOutcome::Rejected(reason) if attempts < PUSH_RETRIES => {
                     debug!("history sync: publication rejected, fetching again: {reason}");
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+=======
+                // origin answered: the commit is not there
+>>>>>>> origin/local/assembly-api-repair
                 PushOutcome::Rejected(reason) if attempts < PUSH_ATTEMPTS => {
+                    repo.delete_ref(PUSHING_REF)?;
                     debug!(
                         "history sync: publication rejected, waiting before fetching again: {reason}"
                     );
                     pause_after_rejection(attempts as u32, wait);
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+||||||||| abb46aeb8
+                PushOutcome::Rejected(reason) if attempts < PUSH_RETRIES => {
+                    debug!("history sync: publication rejected, fetching again: {reason}");
+=========
+                // origin answered: the commit is not there
+                PushOutcome::Rejected(reason) if attempts < PUSH_RETRIES => {
+                    repo.delete_ref(PUSHING_REF)?;
+                    debug!("history sync: publication rejected, fetching again: {reason}");
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
                     remote.fetch(&origin.branch)?;
                     after_fetch(&origin.url);
                     upstream_commit = repo.ref_oid(UPSTREAM_REF)?;
@@ -1101,6 +1151,7 @@ pub fn sync_running(store: &Store) -> bool {
     )
 }
 pub(crate) fn lock_in(state_dir: &Path) -> Result<fslock::LockFile> {
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
     let lock = mise_util::lock_file::LockFile::at(&lock_path(state_dir))
 ||||||| 834d2f640
@@ -1109,9 +1160,33 @@ pub(crate) fn lock_in(state_dir: &Path) -> Result<fslock::LockFile> {
     mise_util::lock_file::LockFile::at(&lock_path(state_dir))
         .with_pid()
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    mise_util::lock_file::LockFile::at(&lock_path(state_dir))
+        .with_pid()
+||||||||| abb46aeb8
+    mise_util::lock_file::LockFile::at(&lock_path(state_dir))
+=========
+    let lock = mise_util::lock_file::LockFile::at(&lock_path(state_dir))
+>>>>>>>>> Temporary merge branch 2
+=======
+    let lock = mise_util::lock_file::LockFile::at(&lock_path(state_dir))
+        .with_pid()
+>>>>>>> origin/local/assembly-api-repair
         .try_lock()?
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
         .ok_or_else(|| eyre::eyre!("another setup sync or pull is running; retry shortly"))?;
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+        .ok_or_else(|| contended(state_dir, None))
+||||||||| abb46aeb8
+        .ok_or_else(|| eyre::eyre!("another setup sync or pull is running; retry shortly"))
+=========
+        .ok_or_else(|| eyre::eyre!("another setup sync or pull is running; retry shortly"))?;
+=======
+        .ok_or_else(|| contended(state_dir, None))?;
+>>>>>>> origin/local/assembly-api-repair
     finish_conversion(state_dir)?;
     Ok(lock)
 }
@@ -1133,11 +1208,16 @@ fn finish_conversion(state_dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
         .ok_or_else(|| eyre::eyre!("another setup sync or pull is running; retry shortly"))
 =======
         .ok_or_else(|| contended(state_dir, None))
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
 }
 
 /// Changes one thing in `sync.json` under the sync lock, reading the record
@@ -1158,17 +1238,33 @@ pub(crate) fn update_status(
 pub(crate) fn lock_wait(state_dir: &Path, wait: Duration) -> Result<fslock::LockFile> {
     let deadline = Instant::now() + wait;
     loop {
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
         if let Some(lock) = mise_util::lock_file::LockFile::at(&lock_path(state_dir)).try_lock()? {
             finish_conversion(state_dir)?;
 ||||||| 834d2f640
         if let Some(lock) = mise_util::lock_file::LockFile::at(&lock_path(state_dir)).try_lock()? {
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+=======
+>>>>>>> origin/local/assembly-api-repair
         if let Some(lock) = mise_util::lock_file::LockFile::at(&lock_path(state_dir))
             .with_pid()
             .try_lock()?
         {
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+||||||||| abb46aeb8
+        if let Some(lock) = mise_util::lock_file::LockFile::at(&lock_path(state_dir)).try_lock()? {
+=========
+        if let Some(lock) = mise_util::lock_file::LockFile::at(&lock_path(state_dir)).try_lock()? {
+            finish_conversion(state_dir)?;
+>>>>>>>>> Temporary merge branch 2
+=======
+            finish_conversion(state_dir)?;
+>>>>>>> origin/local/assembly-api-repair
             return Ok(lock);
         }
         if Instant::now() >= deadline {
@@ -2020,6 +2116,7 @@ pub(super) fn eligible(
     }
 }
 
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
 /// Files a save can record while a pull is paused on incoming enrollment.
 ///
@@ -2094,6 +2191,83 @@ pub fn tracking_for_save(store: &Store, tracked: &TrackedSet) -> TrackedSet {
     save
 ||||||| 834d2f640
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+=======
+/// Files a save can record while a pull is paused on incoming enrollment.
+///
+/// Status and pull already treat those paths as tracked, but this machine's
+/// config is not updated until the pull applies. Saving has to see the same
+/// files: otherwise `mise dot save` reports that nothing changed, and
+/// `--keep-local` cannot publish a version this machine never recorded.
+///
+/// The local set stays the authority for declarations, policies, and
+/// exclusions. Incoming entries are added only when this machine does not
+/// already track the path, and only after a local checkpoint exists.
+/// A machine with no history of its own keeps a differing file by saving
+/// it on top of the adopted history; capturing it first would create an
+/// unrelated root.
+pub fn tracking_for_save(store: &Store, tracked: &TrackedSet) -> TrackedSet {
+    let Some(repo) = store.repo() else {
+        return tracked.clone();
+    };
+    let Ok(Some(_)) = repo.ref_oid(crate::history::shadow::HistoryRepo::HISTORY_REF) else {
+        return tracked.clone();
+    };
+    let Ok(incoming) = incoming_tracking(repo, tracked) else {
+        return tracked.clone();
+    };
+    let incoming_recipients = incoming.manifest.recipients.clone();
+    let mut save = tracked.clone();
+    for entry in incoming.entries {
+        // A parent added earlier in this loop must not hide a nested
+        // incoming entry. Only this machine's current set decides coverage.
+        if tracked.entry_for(&entry.path).is_some() {
+            continue;
+        }
+        // A path this machine disabled stays out even when the setup enrolls it.
+        let target = crate::history::tracked::normalize_target(&entry.path);
+        if tracked
+            .disabled
+            .iter()
+            .any(|disabled| target.starts_with(disabled))
+        {
+            continue;
+        }
+        save.save_incoming.push(entry.path.clone());
+        save.entries.push(entry);
+    }
+    if save.save_incoming.is_empty() {
+        return save;
+    }
+    save.keep_local_out();
+    // An incoming parent's walk would save a disabled descendant under the
+    // parent's policy, with or without an incoming entry naming it.
+    save.exclude_paths(&tracked.disabled);
+    save.save_incoming
+        .retain(|path| save.entries.iter().any(|entry| entry.path == *path));
+    if save.save_incoming.is_empty() {
+        return save;
+    }
+    // Local config has no recipients until the pull applies the incoming
+    // encryption setup. The save still has to encrypt those incoming files.
+    if save.manifest.recipients.is_empty()
+        && save.save_incoming.iter().any(|path| {
+            save.entries
+                .iter()
+                .any(|entry| entry.path == *path && entry.policy.encrypt)
+        })
+    {
+        save.manifest.recipients = incoming_recipients;
+    }
+    // Checkpoint creation rebuilds a set that still has local declarations
+    // from the saved history, which would drop these incoming entries.
+    // The pull that accepts them writes the enrollment.
+    save.declarations = None;
+    save
+}
+
+>>>>>>> origin/local/assembly-api-repair
 /// The enrollment both tips descend from, so [`Manifest::merge`] can tell a
 /// change from an addition.
 ///
@@ -2253,7 +2427,85 @@ fn accumulated_parent(
     let commit = repo.commit_tree(&tree, vec![left, right], "virtual enrollment base")?;
     cache.manifests.insert(commit.clone(), Some(merged.clone()));
     Ok(commit)
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+||||||||| b7b167606
+=========
+/// Files a save can record while a pull is paused on incoming enrollment.
+///
+/// Status and pull already treat those paths as tracked, but this machine's
+/// config is not updated until the pull applies. Saving has to see the same
+/// files: otherwise `mise dot save` reports that nothing changed, and
+/// `--keep-local` cannot publish a version this machine never recorded.
+///
+/// The local set stays the authority for declarations, policies, and
+/// exclusions. Incoming entries are added only when this machine does not
+/// already track the path, and only after a local checkpoint exists.
+/// A machine with no history of its own keeps a differing file by saving
+/// it on top of the adopted history; capturing it first would create an
+/// unrelated root.
+pub fn tracking_for_save(store: &Store, tracked: &TrackedSet) -> TrackedSet {
+    let Some(repo) = store.repo() else {
+        return tracked.clone();
+    };
+    let Ok(Some(_)) = repo.ref_oid(crate::history::shadow::HistoryRepo::HISTORY_REF) else {
+        return tracked.clone();
+    };
+    let Ok(incoming) = incoming_tracking(repo, tracked) else {
+        return tracked.clone();
+    };
+    let incoming_recipients = incoming.manifest.recipients.clone();
+    let mut save = tracked.clone();
+    for entry in incoming.entries {
+        // A parent added earlier in this loop must not hide a nested
+        // incoming entry. Only this machine's current set decides coverage.
+        if tracked.entry_for(&entry.path).is_some() {
+            continue;
+        }
+        // A path this machine disabled stays out even when the setup enrolls it.
+        let target = crate::history::tracked::normalize_target(&entry.path);
+        if tracked
+            .disabled
+            .iter()
+            .any(|disabled| target.starts_with(disabled))
+        {
+            continue;
+        }
+        save.save_incoming.push(entry.path.clone());
+        save.entries.push(entry);
+    }
+    if save.save_incoming.is_empty() {
+        return save;
+    }
+    save.keep_local_out();
+    // An incoming parent's walk would save a disabled descendant under the
+    // parent's policy, with or without an incoming entry naming it.
+    save.exclude_paths(&tracked.disabled);
+    save.save_incoming
+        .retain(|path| save.entries.iter().any(|entry| entry.path == *path));
+    if save.save_incoming.is_empty() {
+        return save;
+    }
+    // Local config has no recipients until the pull applies the incoming
+    // encryption setup. The save still has to encrypt those incoming files.
+    if save.manifest.recipients.is_empty()
+        && save.save_incoming.iter().any(|path| {
+            save.entries
+                .iter()
+                .any(|entry| entry.path == *path && entry.policy.encrypt)
+        })
+    {
+        save.manifest.recipients = incoming_recipients;
+    }
+    // Checkpoint creation rebuilds a set that still has local declarations
+    // from the saved history, which would drop these incoming entries.
+    // The pull that accepts them writes the enrollment.
+    save.declarations = None;
+    save
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
 }
 
 /// A fresh store gets its explicit inventory from the fetched ordinary branch.
@@ -3655,6 +3907,7 @@ mod rejection_backoff_tests {
             variants: vec![],
             exclude: None,
             include: None,
+            merge: None,
         };
         let tracked = TrackedSet {
             manifest: Manifest {
@@ -3761,6 +4014,7 @@ mod rejection_backoff_tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             });
         let plain_tree = plain_manifest.write(repo, &plain_tree).unwrap();
         let plaintext_commit = repo
@@ -3792,6 +4046,7 @@ mod rejection_backoff_tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             });
         let encrypted_tree = repo
             .write_tree(&[
@@ -4052,6 +4307,7 @@ mod enrollment_base_tests {
             variants: vec![],
             exclude: None,
             include: None,
+            merge: None,
         }
     }
 

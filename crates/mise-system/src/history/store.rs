@@ -1262,7 +1262,47 @@ pub(crate) fn remove_marker_in(state_dir: &Path) {
     let _ = std::fs::remove_file(operation_marker_in(state_dir));
 }
 
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< b7345ef4d0a621fe93f817fcd34af2ce221bdc3c
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+#[cfg(test)]
+thread_local! {
+    /// How many checkpoint records this thread has materialized: the
+    /// payload a read costs. A replay of one path asks for the records it
+    /// replays, not for the whole history behind it.
+    pub(crate) static RECORD_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// One index line's checkpoint record, read on its own.
+///
+/// **The one place a checkpoint record is materialized for a reader.**
+/// Listing, one selected replay, and a single lookup all come through here,
+/// so what a command costs in memory is the records it asks for rather than
+/// the length of the history. `None` when the cached record is missing: the
+/// repository is authoritative, and the next history command with a usable
+/// git rebuilds the index from it.
+pub(crate) fn record_in(state_dir: &Path, line: &IndexEntry) -> Result<Option<Entry>> {
+    #[cfg(test)]
+    RECORD_READS.with(|reads| reads.set(reads.get() + 1));
+    Ok(match read_meta_cache_in(state_dir, &line.uuid)? {
+        Some(checkpoint) => Some(Entry {
+            id: line.id,
+            commit: line.commit.clone(),
+            checkpoint,
+        }),
+        None => {
+            warn!(
+                "history: checkpoint {} ({}) has no cached record; run any history command with a usable git to rebuild the index",
+                line.id, line.uuid
+            );
+            None
+        }
+    })
+||||||||| b7b167606
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
 /// Proof that an operation is still running, held by its process.
 #[must_use = "the operation counts as running only while this is held"]
 pub(crate) struct OperationOwner {
@@ -1305,6 +1345,7 @@ pub(crate) fn running_operation_in(state_dir: &Path) -> Option<String> {
         Err(std::fs::TryLockError::WouldBlock) => Some(uuid),
         Err(std::fs::TryLockError::Error(_)) => None,
     }
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| merged common ancestors
 =======
 #[cfg(test)]
@@ -1341,6 +1382,45 @@ pub(crate) fn record_in(state_dir: &Path, line: &IndexEntry) -> Result<Option<En
         }
     })
 >>>>>>> origin/fix/cold-history-recovery
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many checkpoint records this thread has materialized: the
+    /// payload a read costs. A replay of one path asks for the records it
+    /// replays, not for the whole history behind it.
+    pub(crate) static RECORD_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// One index line's checkpoint record, read on its own.
+///
+/// **The one place a checkpoint record is materialized for a reader.**
+/// Listing, one selected replay, and a single lookup all come through here,
+/// so what a command costs in memory is the records it asks for rather than
+/// the length of the history. `None` when the cached record is missing: the
+/// repository is authoritative, and the next history command with a usable
+/// git rebuilds the index from it.
+pub(crate) fn record_in(state_dir: &Path, line: &IndexEntry) -> Result<Option<Entry>> {
+    #[cfg(test)]
+    RECORD_READS.with(|reads| reads.set(reads.get() + 1));
+    Ok(match read_meta_cache_in(state_dir, &line.uuid)? {
+        Some(checkpoint) => Some(Entry {
+            id: line.id,
+            commit: line.commit.clone(),
+            checkpoint,
+        }),
+        None => {
+            warn!(
+                "history: checkpoint {} ({}) has no cached record; run any history command with a usable git to rebuild the index",
+                line.id, line.uuid
+            );
+            None
+        }
+    })
+>>>>>>> origin/local/assembly-api-repair
 }
 
 /// The newest checkpoint need not hold the newest content snapshot. Keep

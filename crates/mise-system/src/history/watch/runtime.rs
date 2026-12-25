@@ -854,6 +854,7 @@ async fn finish_sync(
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(err) => {
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
             if let Some(mismatch) = err.downcast_ref::<FormatMismatch>() {
                 let next = if capture.sync_halted(&mismatch.url) {
@@ -869,6 +870,10 @@ async fn finish_sync(
                 return None;
 ||||||| 834d2f640
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+=======
+>>>>>>> origin/local/assembly-api-repair
             // a held lock is the other sync doing this work, not a failure:
             // the recorded run of failures stays as the last real sync left it
             if let Some(held) = err.downcast_ref::<sync_run::SyncLockHeld>() {
@@ -888,7 +893,39 @@ async fn finish_sync(
                     }),
                 );
                 return Some(false);
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+||||||||| abb46aeb8
+=========
+            if let Some(mismatch) = err.downcast_ref::<FormatMismatch>() {
+                let next = if capture.sync_halted(&mismatch.url) {
+                    "automatic synchronization is paused until the origin changes or the watcher restarts"
+                } else {
+                    "the origin has changed since"
+                };
+                capture.out.emit(
+                    "sync-error",
+                    &format!("could not synchronize: {err:#}; {next} (saving continues meanwhile)"),
+                    json!({ "message": format!("{err:#}") }),
+                );
+                return None;
+>>>>>>>>> Temporary merge branch 2
+=======
+            }
+            if let Some(mismatch) = err.downcast_ref::<FormatMismatch>() {
+                let next = if capture.sync_halted(&mismatch.url) {
+                    "automatic synchronization is paused until the origin changes or the watcher restarts"
+                } else {
+                    "the origin has changed since"
+                };
+                capture.out.emit(
+                    "sync-error",
+                    &format!("could not synchronize: {err:#}; {next} (saving continues meanwhile)"),
+                    json!({ "message": format!("{err:#}") }),
+                );
+                return None;
+>>>>>>> origin/local/assembly-api-repair
             }
             let retry_in = capture.sync_failed(now);
             capture.out.emit(
@@ -1134,7 +1171,23 @@ impl SyncPlan {
         retry_in
     }
 
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    /// The lock was held. The failure base stays where it is. The attempt
+    /// that just ended consumed its deadline, so the next one is exactly the
+    /// follow-up from now: a deadline already due would start again at once,
+    /// and a publication saved while this sync ran keeps its deadline unless
+    /// that deadline is already past.
+    fn skipped(&mut self, now: Instant) {
+        let at = now + SYNC_FOLLOW_UP;
+        self.next_fetch = Some(at);
+        self.next_publish = self.next_publish.map(|due| due.max(at));
+||||||||| abb46aeb8
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
     /// Halts the plan after a failure no retry can change with the
     /// repository at `url`. A synchronization that was still running when
     /// another origin was connected leaves the new plan alone.
@@ -1150,6 +1203,7 @@ impl SyncPlan {
         self.halted = true;
         self.next_publish = None;
         self.next_fetch = None;
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
 =======
     /// The lock was held. The failure base stays where it is. The attempt
@@ -1162,6 +1216,21 @@ impl SyncPlan {
         self.next_fetch = Some(at);
         self.next_publish = self.next_publish.map(|due| due.max(at));
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+    }
+
+    /// The lock was held. The failure base stays where it is. The attempt
+    /// that just ended consumed its deadline, so the next one is exactly the
+    /// follow-up from now: a deadline already due would start again at once,
+    /// and a publication saved while this sync ran keeps its deadline unless
+    /// that deadline is already past.
+    fn skipped(&mut self, now: Instant) {
+        let at = now + SYNC_FOLLOW_UP;
+        self.next_fetch = Some(at);
+        self.next_publish = self.next_publish.map(|due| due.max(at));
+>>>>>>> origin/local/assembly-api-repair
     }
 
     fn succeeded(&mut self, now: Instant) {
@@ -1653,6 +1722,7 @@ fn install(
     capture: &mut Capture,
 ) -> Result<Vec<Anchor>> {
     let mut current: Vec<Anchor> = vec![];
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
     // a retained anchor is not watched again, so a subdirectory it failed to
     // register stays unwatched: its warning has to outlive this install
@@ -1667,6 +1737,29 @@ fn install(
         .degraded
         .retain(|line| line.starts_with(crate::history::health::PERMISSION_DEGRADED_PREFIX));
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    capture
+        .health
+        .watcher
+        .degraded
+        .retain(|line| line.starts_with(crate::history::health::PERMISSION_DEGRADED_PREFIX));
+||||||||| abb46aeb8
+    capture.health.watcher.degraded.clear();
+=========
+    // a retained anchor is not watched again, so a subdirectory it failed to
+    // register stays unwatched: its warning has to outlive this install
+    capture.health.watcher.degraded.clear();
+    let previous = std::mem::take(&mut capture.partial_watch);
+>>>>>>>>> Temporary merge branch 2
+=======
+    // a retained anchor is not watched again, so a subdirectory it failed to
+    // register stays unwatched: its warning has to outlive this install
+    capture.health.watcher.degraded.retain(|line| {
+        line.starts_with(crate::history::health::PERMISSION_DEGRADED_PREFIX)
+    });
+    let previous = std::mem::take(&mut capture.partial_watch);
+>>>>>>> origin/local/assembly-api-repair
     for anchor in installed {
         if wanted.contains(anchor) {
             current.push(anchor.clone());

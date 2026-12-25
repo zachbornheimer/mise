@@ -67,7 +67,18 @@ pub struct Draft {
     /// checkpoint holds under other recipients, including the saved
     /// versions it carries forward rather than reads live.
     pub re_encrypt: bool,
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    /// Commit the snapshot without moving the published history. A fresh
+    /// adoption's protective snapshot records files this machine does not have
+    /// as absent; publishing that would delete them for every other machine.
+    pub recovery_only: bool,
+||||||||| abb46aeb8
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
     /// Replace the newest checkpoint instead of following it when that one
     /// is an unpublished autosave younger than this, and this save only
     /// changes again files it changed: a run of edits to one file becomes
@@ -76,6 +87,7 @@ pub struct Draft {
     /// Capture the files under `~` from where it is now, although the
     /// history saved them from another home: see `super::home_root`.
     pub rehome: bool,
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
 =======
     /// Commit the snapshot without moving the published history. A fresh
@@ -83,6 +95,14 @@ pub struct Draft {
     /// as absent; publishing that would delete them for every other machine.
     pub recovery_only: bool,
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+    /// Commit the snapshot without moving the published history. A fresh
+    /// adoption's protective snapshot records files this machine does not have
+    /// as absent; publishing that would delete them for every other machine.
+    pub recovery_only: bool,
+>>>>>>> origin/local/assembly-api-repair
 }
 
 impl Draft {
@@ -991,12 +1011,26 @@ impl Store {
             reserved_id,
             &messages,
             !draft.protective && heard(&draft),
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+            draft.recovery_only,
+||||||||| abb46aeb8
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
             fold.as_ref(),
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
 =======
             draft.recovery_only,
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+            draft.recovery_only,
+>>>>>>> origin/local/assembly-api-repair
         )?;
         drop(fold);
         if available
@@ -1042,8 +1076,17 @@ impl Store {
         reserved_id: Option<u64>,
         messages: &[String],
         speak: bool,
+        recovery_only: bool,
     ) -> Result<Box<Entry>> {
-        self.commit_record_folding_locked(checkpoint, index, reserved_id, messages, speak, None)
+        self.commit_record_folding_locked(
+            checkpoint,
+            index,
+            reserved_id,
+            messages,
+            speak,
+            None,
+            recovery_only,
+        )
     }
 
     /// The newest checkpoint, when this autosave may replace it: an autosave
@@ -1176,13 +1219,30 @@ impl Store {
         reserved_id: Option<u64>,
         messages: &[String],
         speak: bool,
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+        recovery_only: bool,
+||||||||| abb46aeb8
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
         fold: Option<&Fold>,
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
 =======
         recovery_only: bool,
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+        recovery_only: bool,
+>>>>>>> origin/local/assembly-api-repair
     ) -> Result<Box<Entry>> {
+        // A recovery-only commit leaves the published history alone: it does
+        // not fold into the newest checkpoint, nor reuse its id.
+        let fold = if recovery_only { None } else { fold };
         // the replacement keeps the number of the record it replaces
         let reserved_id = match fold {
             Some(fold) => {
@@ -1199,7 +1259,28 @@ impl Store {
         let commit = match &self.repo {
             Some(repo) => {
                 let parent = repo.ref_oid(HistoryRepo::HISTORY_REF)?;
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+                let commit = repo
+                    .write_checkpoint_commit(checkpoint.tree.snapshot.as_deref(), &checkpoint)
+                    .wrap_err("writing the checkpoint")?;
+                let advanced = if recovery_only {
+                    // The snapshot stays reachable for undo, and out of the
+                    // history every other machine fetches.
+                    repo.retain_recovery(&commit)
+                } else {
+                    repo.update_history_head(&commit, parent.as_deref())
+                };
+||||||||| abb46aeb8
+                let commit = repo
+                    .write_checkpoint_commit(checkpoint.tree.snapshot.as_deref(), &checkpoint)
+                    .wrap_err("writing the checkpoint")?;
+                let advanced = repo.update_history_head(&commit, parent.as_deref());
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
                 let commit = match (fold, checkpoint.tree.snapshot.as_deref()) {
                     (Some(fold), Some(tree)) => repo.write_folded_checkpoint_commit(
                         tree,
@@ -1210,6 +1291,7 @@ impl Store {
                         .write_checkpoint_commit(checkpoint.tree.snapshot.as_deref(), &checkpoint),
                 }
                 .wrap_err("writing the checkpoint")?;
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
                 let advanced = repo.update_history_head(&commit, parent.as_deref());
 ||||||| 834d2f640
                 let commit = repo
@@ -1228,6 +1310,18 @@ impl Store {
                     repo.update_history_head(&commit, parent.as_deref())
                 };
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+                let advanced = repo.update_history_head(&commit, parent.as_deref());
+>>>>>>>>> Temporary merge branch 2
+=======
+                let advanced = if recovery_only {
+                    // The snapshot stays reachable for undo, and out of the
+                    // history every other machine fetches.
+                    repo.retain_recovery(&commit)
+                } else {
+                    repo.update_history_head(&commit, parent.as_deref())
+                };
+>>>>>>> origin/local/assembly-api-repair
                 // Updating the ref makes the snapshot durable. Even a later
                 // symbolic-HEAD, metadata-cache, index, or enrollment failure
                 // must not lose its warnings. A failed snapshot can still
@@ -1507,12 +1601,19 @@ impl Store {
             }
         }
         let gix = repo.gix()?;
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< b7345ef4d0a621fe93f817fcd34af2ce221bdc3c
         let mut caches = store::CacheBatch::new(&self.state_dir, self.durability);
 ||||||| merged common ancestors
         let mut caches = store::CacheBatch::new(&self.state_dir);
 =======
         let mut caches = store::CacheBatch::new(&self.state_dir);
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+        let mut caches = store::CacheBatch::new(&self.state_dir);
+=======
+        let mut caches = store::CacheBatch::new(&self.state_dir, self.durability);
+>>>>>>> origin/local/assembly-api-repair
         // one resolution per distinct manifest: a rebuild visits thousands of
         // checkpoints and a history holds a handful of manifests
         let mut manifests = shadow::ManifestCache::default();
@@ -1522,7 +1623,16 @@ impl Store {
         }
         let mut next_id = existing.next_id.max(1);
         let mut rows = Vec::with_capacity(commits.len());
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/fix/cold-history-recovery
+||||||| merged common ancestors
+||||||||| b7b167606
+        let mut caches = store::CacheBatch::new(&self.state_dir);
+=========
+        let mut caches = store::CacheBatch::new(&self.state_dir, self.durability);
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
         for (commit, annotation) in commits {
             // Annotation commits remain in Git ancestry, but are not new file
             // checkpoints and must not move `latest` in the history browser.
@@ -1564,7 +1674,16 @@ impl Store {
                     }
                 },
             );
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/fix/cold-history-recovery
+||||||| merged common ancestors
+=======
+            // the commit cache is derived from Git, which cannot hold a mode
+            // the manifest does not enroll; the local record still can
+            if let Some(previous) = store::read_meta_cache_in(&self.state_dir, &checkpoint.uuid)? {
+                retain_unenrolled_modes(&mut checkpoint, &previous.tree.modes, repo, &commit)?;
+            }
+>>>>>>> origin/local/assembly-api-repair
             if let Some(annotations) = annotations.get(&commit) {
                 for annotation in annotations {
                     annotation.apply_to(&mut checkpoint);
@@ -1584,6 +1703,7 @@ impl Store {
             #[cfg(not(test))]
             rows.push(index_row(checkpoint, id, commit));
         }
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< b7345ef4d0a621fe93f817fcd34af2ce221bdc3c
         let mut next_id = existing.next_id.max(1);
 ||||||| merged common ancestors
@@ -1592,17 +1712,28 @@ impl Store {
 =======
         caches.finish()?;
 >>>>>>> origin/fix/cold-history-recovery
+||||||| merged common ancestors
+        caches.finish()?;
+=======
+
+>>>>>>> origin/local/assembly-api-repair
         let mut index = Index {
             next_id,
             entries: rows,
         };
         index.next_id = next_id.max(index.entries.iter().map(|e| e.id + 1).max().unwrap_or(1));
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< c87ef80d287b786147996f85c3fa93b507e72152
         caches.finish(&index)?;
 ||||||| 7a25effb8
         store::write_index_in(&self.state_dir, &index)?;
 =======
         store::write_index_in(&self.state_dir, &index)?;
+||||||| merged common ancestors
+        store::write_index_in(&self.state_dir, &index)?;
+=======
+        caches.finish(&index)?;
+>>>>>>> origin/local/assembly-api-repair
         store::write_index_context_in(&self.state_dir)?;
 >>>>>>> origin/fix/incremental-history-index
         Ok(index)
@@ -1630,7 +1761,7 @@ impl Store {
             }
             parsed.push((commit, annotation));
         }
-        let mut caches = store::CacheBatch::new(&self.state_dir);
+        let mut caches = store::CacheBatch::new(&self.state_dir, self.durability);
         // An annotation names a checkpoint that may already be indexed: its
         // index row (id, commit, time, trigger) does not change, and the
         // commit cache must stay annotation-free so removing the annotation
@@ -1688,7 +1819,13 @@ impl Store {
             });
             next_id += 1;
         }
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
         caches.finish()?;
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+        caches.finish()?;
+=======
+>>>>>>> origin/local/assembly-api-repair
         index.next_id = next_id.max(
             index
                 .entries
@@ -1697,46 +1834,105 @@ impl Store {
                 .max()
                 .unwrap_or(1),
         );
-        store::write_index_in(&self.state_dir, &index)?;
+        caches.finish(index)?;
         store::write_index_context_in(&self.state_dir)?;
         Ok(true)
     }
 }
 
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 /// The commits above `last` on a linear branch, oldest first, or `None` when
 /// the head is not a linear descendant of `last`.
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+/// The commits above `last` on a linear branch, oldest first, or `None` when
+/// the head is not a linear descendant of `last`.
+=======
+/// The commits the head reaches that `last` does not, oldest first, or `None`
+/// when `last` is not an ancestor of the head.
+>>>>>>> origin/local/assembly-api-repair
 ///
-/// Only a linear suffix can be appended safely: a merge carries side ancestry
-/// that an index built from the first-parent walk would silently omit, and a
-/// topological walk of the whole branch can reach `last` before that side
-/// ancestry. Any commit with other than one parent therefore sends the caller
-/// back to the full rebuild.
+/// The walk is `git rev-list --topo-order ^last head`, so a merge's side
+/// ancestry is included exactly when the index does not already hold it.
+/// Requiring a linear suffix sent every machine back to a full replay of the
+/// whole history whenever a sync merged another machine's work, and that
+/// replay ran inside the operation lock for minutes.
+///
+/// `last` is an ancestor of the head exactly when some walked commit has it
+/// as a parent: the commit just above `last` on any path from the head is
+/// not itself an ancestor of `last`.
 fn fresh_history(repo: &HistoryRepo, last: &str) -> Result<Option<Vec<(String, String)>>> {
     let gix = repo.gix()?;
     let Some(mut head) = gix.try_find_reference(HistoryRepo::HISTORY_REF)? else {
         return Ok(None);
     };
-    let mut commit = head.peel_to_id()?.detach();
+    let head = head.peel_to_id()?.detach();
+    let last = gix::ObjectId::from_hex(last.as_bytes())?;
+    if head == last {
+        return Ok(Some(vec![]));
+    }
+    let commits = gix::traverse::commit::topo::Builder::new(&gix)
+        .with_tips([head])
+        .with_ends([last])
+        .sorting(gix::traverse::commit::topo::Sorting::TopoOrder)
+        .build()?;
     let mut fresh = vec![];
-    loop {
-        let id = commit.to_string();
-        if id == last {
-            fresh.reverse();
-            return Ok(Some(fresh));
-        }
-        let object = gix.find_commit(commit)?;
-        let mut parents = object.parent_ids();
-        let Some(parent) = parents.next() else {
-            return Ok(None);
-        };
-        if parents.next().is_some() {
-            return Ok(None);
-        }
+    let mut connected = false;
+    for commit in commits {
+        let commit = commit?;
+        let object = gix.find_commit(commit.id)?;
+        connected |= object.parent_ids().any(|parent| parent == last);
         let message = object.message_raw()?;
         let message = String::from_utf8_lossy(message.as_ref()).trim().to_string();
-        fresh.push((id, message));
-        commit = parent.detach();
+        fresh.push((commit.id.to_string(), message));
     }
+    if !connected {
+        return Ok(None);
+    }
+    fresh.reverse();
+    Ok(Some(fresh))
+}
+
+/// Modes a capture observed for paths the saved manifest does not enroll.
+///
+/// Permission records are published only for enrolled streams. A paused pull
+/// can still save an incoming file, and `--keep-local` has to see the mode
+/// that save recorded. Those modes stay in this machine's checkpoint cache
+/// until the pull enrolls the path and a later save writes them to the
+/// manifest.
+fn retain_unenrolled_modes(
+    checkpoint: &mut Checkpoint,
+    captured: &BTreeMap<String, u32>,
+    repo: &HistoryRepo,
+    commit: &str,
+) -> Result<()> {
+    // a full rebuild calls this for every checkpoint, and reading the
+    // manifest dominated it; only a mode the commit lacks needs the manifest
+    if captured
+        .keys()
+        .all(|display| checkpoint.tree.modes.contains_key(display))
+    {
+        return Ok(());
+    }
+    let Some(manifest) = super::manifest::Manifest::read(repo, commit)? else {
+        return Ok(());
+    };
+    let enrolled = manifest.saved_tracking()?;
+    for (display, bits) in captured {
+        if checkpoint.tree.modes.contains_key(display) {
+            continue;
+        }
+        let local = mise_util::file::replace_path(display);
+        if enrolled.entry_for(&local).is_some() {
+            continue;
+        }
+        let portable = super::tracked::display_to_tree_path(display);
+        if manifest.owns_stream(&portable) {
+            continue;
+        }
+        checkpoint.tree.modes.insert(display.clone(), *bits);
+    }
+    Ok(())
 }
 
 <<<<<<< b7345ef4d0a621fe93f817fcd34af2ce221bdc3c
@@ -1870,7 +2066,47 @@ mod payload_watch {
 
 #[cfg(test)]
 use payload_watch::held;
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/fix/cold-history-recovery
+||||||| merged common ancestors
+||||||||| b7b167606
+=========
+/// Modes a capture observed for paths the saved manifest does not enroll.
+///
+/// Permission records are published only for enrolled streams. A paused pull
+/// can still save an incoming file, and `--keep-local` has to see the mode
+/// that save recorded. Those modes stay in this machine's checkpoint cache
+/// until the pull enrolls the path and a later save writes them to the
+/// manifest.
+fn retain_unenrolled_modes(
+    checkpoint: &mut Checkpoint,
+    captured: &BTreeMap<String, u32>,
+    repo: &HistoryRepo,
+    commit: &str,
+) -> Result<()> {
+    let Some(manifest) = super::manifest::Manifest::read(repo, commit)? else {
+        return Ok(());
+    };
+    let enrolled = manifest.saved_tracking()?;
+    for (display, bits) in captured {
+        if checkpoint.tree.modes.contains_key(display) {
+            continue;
+        }
+        let local = mise_util::file::replace_path(display);
+        if enrolled.entry_for(&local).is_some() {
+            continue;
+        }
+        let portable = super::tracked::display_to_tree_path(display);
+        if manifest.owns_stream(&portable) {
+            continue;
+        }
+        checkpoint.tree.modes.insert(display.clone(), *bits);
+    }
+    Ok(())
+}
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
 
 /// Append annotation metadata to ordinary history and rebuild its derived view.
 pub fn annotate(store: &Store, entry: &Entry, annotation: Annotation) -> Result<()> {
@@ -2927,6 +3163,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             }],
             exclude: vec![],
             recipients: vec![],
@@ -3605,6 +3842,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             })
         };
         let tracked = TrackedSet {
@@ -4032,6 +4270,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             });
             tracked_entries.push(entry);
         }
@@ -4092,6 +4331,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             };
             Ok((entry, enrollment))
         };
@@ -4438,6 +4678,7 @@ mod tests {
             variants: vec![],
             exclude: None,
             include: None,
+            merge: None,
         };
         let tracked = TrackedSet {
             manifest: super::super::manifest::Manifest {
@@ -4772,6 +5013,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             };
             Ok((entry, enrollment))
         };

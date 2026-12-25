@@ -405,12 +405,17 @@ pub(crate) fn reconcile(
                 }
             }
             (true, true) => {
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
                 let union = manifest.union_merges(branch_path);
                 let merged = merge(repo, a.as_ref(), s, t, union)?;
 ||||||| 834d2f640
                 let merged = merge(repo, a.as_ref(), s, t)?;
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+=======
+>>>>>>> origin/local/assembly-api-repair
                 // The objects here are already decrypted. A line ending,
                 // trailing ASCII whitespace, or one final newline is this
                 // machine's saved version, and nothing is published or
@@ -428,8 +433,21 @@ pub(crate) fn reconcile(
                     }
                     continue;
                 }
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
                 let merged = structured_or_line_merge(repo, branch_path, a.as_ref(), s, t)?;
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+                let merged = structured_or_line_merge(repo, branch_path, a.as_ref(), s, t)?;
+||||||||| b7b167606
+                let merged = merge(repo, a.as_ref(), s, t)?;
+=========
+                let union = manifest.union_merges(branch_path);
+                let merged = merge(repo, a.as_ref(), s, t, union)?;
+>>>>>>>>> Temporary merge branch 2
+=======
+                let union = manifest.union_merges(branch_path);
+                let merged = structured_or_line_merge(repo, branch_path, a.as_ref(), s, t, union)?;
+>>>>>>> origin/local/assembly-api-repair
                 match merged {
                     Merged::Clean(object) => {
                         let object_version = version(object.as_ref());
@@ -520,13 +538,14 @@ fn structured_or_line_merge(
     base: Option<&Object>,
     ours: Option<&Object>,
     theirs: Option<&Object>,
+    union: bool,
 ) -> Result<Merged> {
     if let (Some(base), Some(ours), Some(theirs)) = (base, ours, theirs) {
         if is_encrypted_blob(repo, &base.1)?
             || is_encrypted_blob(repo, &ours.1)?
             || is_encrypted_blob(repo, &theirs.1)?
         {
-            return merge(repo, Some(base), Some(ours), Some(theirs));
+            return merge(repo, Some(base), Some(ours), Some(theirs), union);
         }
         match super::files::merge_by_key(repo, path, base, ours, theirs, false)? {
             super::files::KeyMerge::KeepLocal => {
@@ -542,7 +561,7 @@ fn structured_or_line_merge(
             super::files::KeyMerge::Inapplicable => {}
         }
     }
-    merge(repo, base, ours, theirs)
+    merge(repo, base, ours, theirs, union)
 }
 fn merge(
     repo: &HistoryRepo,
@@ -651,6 +670,7 @@ mod tests {
             &upstream,
             &SyncState::default(),
             &BTreeSet::new(),
+            &Manifest::default(),
         )
         .unwrap();
         let conflict = plans
@@ -690,6 +710,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             }],
             ..Default::default()
         };
@@ -750,7 +771,7 @@ mod tests {
         let ours = ("100644".into(), envelope(b"local-envelope-aaaa"));
         let theirs = ("100644".into(), envelope(b"remote-envelope-bbbb"));
         assert!(matches!(
-            merge(&repo, Some(&base), Some(&ours), Some(&theirs)).unwrap(),
+            merge(&repo, Some(&base), Some(&ours), Some(&theirs), false).unwrap(),
             Merged::Conflict(ConflictKind::Binary)
         ));
     }
@@ -773,7 +794,7 @@ mod tests {
             repo.hash_blob(b"first\nmiddle\nremote\n").unwrap(),
         );
         let Merged::Clean(Some(object)) =
-            merge(&repo, Some(&base), Some(&ours), Some(&theirs)).unwrap()
+            merge(&repo, Some(&base), Some(&ours), Some(&theirs), false).unwrap()
         else {
             panic!("plaintext merge was not clean");
         };
@@ -1293,6 +1314,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             }],
             recipients: vec![key.to_public().to_string()],
             ..Default::default()

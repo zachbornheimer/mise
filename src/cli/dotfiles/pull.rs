@@ -92,7 +92,21 @@ pub(crate) struct DotfilesPull {
     #[usage(long, conflicts = "take_remote_all")]
     keep_local_all: bool,
 
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    /// Wait this long for a running sync or pull instead of failing
+    ///
+    /// Accepts a duration such as `90s`, `5m` or `1h` (at most one hour).
+    /// Without it the wait is `history.lock_wait`, 30 seconds by default;
+    /// `0` fails at once. The refusal names the holder either way.
+    #[usage(long, value_name = "DURATION")]
+    wait: Option<String>,
+||||||||| b7b167606
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
     /// With `--dry-run`, print the plan as JSON
     ///
     /// Prints `{"paths": [...]}`, one object per path with its `path`, its
@@ -102,6 +116,7 @@ pub(crate) struct DotfilesPull {
     /// `needs-adoption` or `same-hunk`), and its `group`.
     #[usage(long, requires = "dry_run")]
     json: bool,
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
 =======
     /// Wait this long for a running sync or pull instead of failing
@@ -112,6 +127,18 @@ pub(crate) struct DotfilesPull {
     #[usage(long, value_name = "DURATION")]
     wait: Option<String>,
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+
+    /// Wait this long for a running sync or pull instead of failing
+    ///
+    /// Accepts a duration such as `90s`, `5m` or `1h` (at most one hour).
+    /// Without it the wait is `history.lock_wait`, 30 seconds by default;
+    /// `0` fails at once. The refusal names the holder either way.
+    #[usage(long, value_name = "DURATION")]
+    wait: Option<String>,
+>>>>>>> origin/local/assembly-api-repair
 }
 
 impl DotfilesPull {
@@ -135,16 +162,30 @@ impl DotfilesPull {
                 keep_local_all: self.keep_local_all,
                 automatic: false,
                 plan_only: false,
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
                 json: self.json,
 ||||||| 834d2f640
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+=======
+                json: self.json,
+>>>>>>> origin/local/assembly-api-repair
                 wait: self
                     .wait
                     .as_deref()
                     .map(crate::system::history::scope::parse_lock_wait)
                     .transpose()?,
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+||||||||| b7b167606
+=========
+                json: self.json,
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
             },
         )
         .await?;

@@ -696,7 +696,7 @@ impl Manifest {
 
     /// [`Self::entry`]'s manifest, read.
     pub(crate) fn read_entry(entry: &gix::object::tree::Entry<'_>) -> Result<Self> {
-        Self::read_gix_entry(entry)
+        Self::read_gix_entry(entry, false)
     }
 
     /// Visits the manifest of each of `commits` that has one, in order, but
@@ -730,6 +730,7 @@ impl Manifest {
         Ok(())
     }
 
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
     fn read_gix_entry(entry: &gix::object::tree::Entry<'_>, permissions: bool) -> Result<Self> {
 ||||||| 834d2f640
@@ -737,6 +738,20 @@ impl Manifest {
 =======
     pub(crate) fn read_gix_entry(entry: &gix::object::tree::Entry<'_>) -> Result<Self> {
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    pub(crate) fn read_gix_entry(entry: &gix::object::tree::Entry<'_>) -> Result<Self> {
+||||||||| b7b167606
+    fn read_gix_entry(entry: &gix::object::tree::Entry<'_>) -> Result<Self> {
+=========
+    fn read_gix_entry(entry: &gix::object::tree::Entry<'_>, permissions: bool) -> Result<Self> {
+>>>>>>>>> Temporary merge branch 2
+=======
+    pub(crate) fn read_gix_entry(
+        entry: &gix::object::tree::Entry<'_>,
+        permissions: bool,
+    ) -> Result<Self> {
+>>>>>>> origin/local/assembly-api-repair
         if entry.mode().value() != 0o100644 {
             bail!("dotfile enrollment metadata must be a regular file");
         }

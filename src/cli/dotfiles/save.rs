@@ -117,22 +117,46 @@ impl DotfilesSave {
         if !crate::config::Settings::get().history.enabled {
             bail!("history is disabled (history.enabled = false)");
         }
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+        let (store, tracked) = super::history::open_store().await?;
+||||||||| abb46aeb8
+        let (store, tracked, entries) = super::history::open().await?;
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
         // a move covers every file under `~`: confirming it for some would
         // leave the rest to be saved as deleted
         if self.rehome && !self.paths.is_empty() {
             bail!("--rehome saves every file under ~; run it without paths");
         }
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
         let (store, tracked, entries) = super::history::open().await?;
+||||||| merged common ancestors
+        let (store, tracked, entries) = super::history::open().await?;
+<<<<<<<<< Temporary merge branch 1
+>>>>>>>>> Temporary merge branch 2
+||||||||| b7b167606
+=========
+=======
+        let (store, tracked) = super::history::open_store().await?;
+>>>>>>> origin/local/assembly-api-repair
         // A paused pull can already treat an incoming path as tracked while
         // this machine's config still lacks the declaration. Save that set,
         // or `--keep-local` asks for a checkpoint save cannot write.
         let tracked = crate::system::history::sync::run::tracking_for_save(&store, &tracked);
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
         let (store, tracked, entries) = super::history::open().await?;
 =======
         let (store, tracked) = super::history::open_store().await?;
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
         if !crate::system::history::local::active()
             && tracked.invalid_local.iter().any(|invalid| {
                 self.paths.is_empty()

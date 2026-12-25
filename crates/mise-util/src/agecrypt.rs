@@ -441,6 +441,7 @@ pub async fn ssh_public_key_for_private(path: &Path) -> Result<String> {
 /// is started here: a plugin runs only when a header has a stanza that no
 /// native identity reads, so loading costs no Touch ID or PIN prompt.
 pub async fn load_all_identities() -> LoadedIdentities {
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
     load_identities(true).await
 ||||||| 834d2f640
@@ -451,6 +452,23 @@ pub async fn load_all_identities() -> LoadedIdentities {
     // already had, not a copy made once per file.
     load_identities(false).await
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    // Callers of this public loader need their own identities. The shared
+    // load stays with decryption; this copy is the contract those callers
+    // already had, not a copy made once per file.
+    load_identities(false).await
+||||||||| abb46aeb8
+    load_identities(false).await
+=========
+    load_identities(true).await
+>>>>>>>>> Temporary merge branch 2
+=======
+    // Callers of this public loader need their own identities, plugin
+    // identities included. The shared load stays with decryption; this copy is
+    // the contract those callers already had, not a copy made once per file.
+    load_identities(true).await
+>>>>>>> origin/local/assembly-api-repair
 }
 
 /// What a load was read from. Two loads of the same source parse the same
@@ -459,6 +477,7 @@ pub async fn load_all_identities() -> LoadedIdentities {
 #[derive(Clone, PartialEq, Eq)]
 struct IdentitySource {
     age_key: Option<String>,
+    plugin_path: Option<std::ffi::OsString>,
     files: Vec<KeyFile>,
     ssh_files: Vec<KeyFile>,
     interactive: bool,
@@ -507,6 +526,7 @@ impl IdentitySource {
     async fn current(interactive: bool) -> Self {
         Self {
             age_key: env::var("MISE_AGE_KEY").ok().filter(|key| !key.is_empty()),
+            plugin_path: std::env::var_os("PATH"),
             files: get_all_identity_files()
                 .await
                 .into_iter()
@@ -663,6 +683,7 @@ async fn load_from(source: &IdentitySource) -> (LoadedIdentities, bool) {
     }
 
     // Try software recovery identities before touching hardware.
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
     add_plugin_identities(&plugin_sources, interactive, &mut loaded);
     loaded
@@ -677,6 +698,25 @@ async fn load_from(source: &IdentitySource) -> (LoadedIdentities, bool) {
     }
     (loaded, reusable)
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    for text in plugin_sources {
+        add_plugin_identities(&text, source.interactive, &mut loaded);
+    }
+    (loaded, reusable)
+||||||||| abb46aeb8
+    for text in plugin_sources {
+        add_plugin_identities(&text, interactive, &mut loaded);
+    }
+    loaded
+=========
+    add_plugin_identities(&plugin_sources, interactive, &mut loaded);
+    loaded
+>>>>>>>>> Temporary merge branch 2
+=======
+    add_plugin_identities(&plugin_sources, source.interactive, &mut loaded);
+    (loaded, reusable)
+>>>>>>> origin/local/assembly-api-repair
 }
 
 fn software_identity_text(text: &str) -> String {
@@ -1044,6 +1084,7 @@ mod tests {
     fn source_of(path: &std::path::Path) -> IdentitySource {
         IdentitySource {
             age_key: None,
+            plugin_path: None,
             files: vec![KeyFile::of(path.to_path_buf())],
             ssh_files: vec![],
             interactive: false,

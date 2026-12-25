@@ -48,15 +48,31 @@ pub struct ApplyRequest {
     /// With `dry_run`: the plan is shown before a question, so no
     /// "nothing was changed" note.
     pub plan_only: bool,
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
     /// Return the plan in [`ApplyOutcome::plan`] instead of printing it.
     pub json: bool,
 ||||||| 834d2f640
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+=======
+    /// Return the plan in [`ApplyOutcome::plan`] instead of printing it.
+    pub json: bool,
+>>>>>>> origin/local/assembly-api-repair
     /// How long a pull someone ran waits for the sync lock before giving
     /// up (`--wait`); `None` uses `history.lock_wait`.
     pub wait: Option<Duration>,
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+||||||||| b7b167606
+=========
+    /// Return the plan in [`ApplyOutcome::plan`] instead of printing it.
+    pub json: bool,
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
 }
 
 impl ApplyRequest {
@@ -70,12 +86,26 @@ impl ApplyRequest {
             keep_local_all: false,
             automatic: true,
             plan_only: false,
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+            wait: None,
+||||||||| b7b167606
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
             json: false,
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
 =======
             wait: None,
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+            wait: None,
+>>>>>>> origin/local/assembly-api-repair
         }
     }
 }

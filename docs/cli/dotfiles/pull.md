@@ -29,11 +29,24 @@ In `sync` mode the watcher pulls on its own when there are no conflicts. When in
   Paths named by `--keep-local` keep this machine's version; every other conflict takes the origin's. Use it on a newly connected machine, where each existing file that differs is a separate conflict.
 - **`--keep-local-all`** — Resolve every remaining conflict by keeping this machine's version
 
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+  Paths named by `--take-remote` take the origin's version; every other conflict keeps this machine's. Each kept path must already be saved.
+- **`--wait <DURATION>`** — Wait this long for a running sync or pull instead of failing
+
+  Accepts a duration such as `90s`, `5m` or `1h` (at most one hour). Without it the wait is `history.lock_wait`, 5 minutes by default; `0` fails at once. The refusal names the holder either way.
+||||||||| b7b167606
+  Paths named by `--take-remote` take the origin's version; every other conflict keeps this machine's. Each kept path must already be saved.
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
   Paths named by `--take-remote` take the origin's version; every other conflict keeps this machine's. Each kept path must already be saved, except on a machine adopted with no history of its own.
 - **`--json`** — With `--dry-run`, print the plan as JSON
 
   Prints `{"paths": [...]}`, one object per path with its `path`, its `action` (`write`, `create`, `delete`, `keep`, `permissions`, `skipped`, or `held`), the `reason` a path is held or skipped, the `conflict` kind of a path held for a conflict (such as `needs-adoption` or `same-hunk`), and its `group`.
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
   Paths named by `--take-remote` take the origin's version; every other conflict keeps this machine's. Each kept path must already be saved.
 =======
@@ -48,6 +61,13 @@ In `sync` mode the watcher pulls on its own when there are no conflicts. When in
 =======
   Accepts a duration such as `90s`, `5m` or `1h` (at most one hour). Without it the wait is `history.lock_wait`, 5 minutes by default; `0` fails at once. The refusal names the holder either way.
 >>>>>>> origin/fix/dotfiles-sync-one-open-01a1ec37
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+- **`--wait <DURATION>`** — Wait this long for a running sync or pull instead of failing
+
+  Accepts a duration such as `90s`, `5m` or `1h` (at most one hour). Without it the wait is `history.lock_wait`, 5 minutes by default; `0` fails at once. The refusal names the holder either way.
+>>>>>>> origin/local/assembly-api-repair
 - **`-h --help`** — Print help
 
 ## Examples

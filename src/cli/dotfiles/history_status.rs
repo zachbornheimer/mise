@@ -163,15 +163,29 @@ pub(crate) async fn report() -> Result<HistoryReport> {
             history_repo: None,
         });
     }
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< d1835f40762b2e46baf6f4d110b1e2e55a88ae05
     let (store, tracked) = super::history::open_store().await?;
 ||||||| bd520bc1e
     let (store, tracked, entries) = super::history::open().await?;
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    let (store, tracked) = super::history::open_store().await?;
+||||||||| bd520bc1e
+    let (store, tracked, entries) = super::history::open().await?;
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
     let store = crate::system::history::checkpoint::Store::open()?;
     let tracked = crate::system::history::tracked::TrackedSet::effective().await?;
     let summary = crate::system::history::store::status_summary_in(store.state_dir())?;
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/perf/bounded-dot-status
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
     let walk = tracked.walk()?;
     walk.report_warnings();
     let tracked_files = walk.roots.iter().map(|root| root.files.len() as u64).sum();
@@ -179,6 +193,7 @@ pub(crate) async fn report() -> Result<HistoryReport> {
     // the index only once it is closed
     let pending_operations =
         crate::system::history::store::peek_pending_in(store.state_dir())?.len();
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< d1835f40762b2e46baf6f4d110b1e2e55a88ae05
     let latest = store.latest()?.map(|entry| LatestReport {
         id: entry.id,
@@ -194,6 +209,24 @@ pub(crate) async fn report() -> Result<HistoryReport> {
         description: entry.checkpoint.description.clone(),
     });
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    let latest = store.latest()?.map(|entry| LatestReport {
+        id: entry.id,
+        created_at: entry.checkpoint.created_at.clone(),
+        trigger: entry.checkpoint.trigger.as_str().to_string(),
+        description: entry.checkpoint.description.clone(),
+    });
+||||||||| bd520bc1e
+    let latest = entries.last().map(|entry| LatestReport {
+        id: entry.id,
+        created_at: entry.checkpoint.created_at.clone(),
+        trigger: entry.checkpoint.trigger.as_str().to_string(),
+        description: entry.checkpoint.description.clone(),
+    });
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
     let latest = summary
         .latest
         .as_ref()
@@ -203,9 +236,15 @@ pub(crate) async fn report() -> Result<HistoryReport> {
             trigger: checkpoint.trigger.as_str().to_string(),
             description: checkpoint.description.clone(),
         });
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/perf/bounded-dot-status
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
     // edits nothing has saved yet, which a stopped watcher or a manual-save
     // entry leaves behind; worked out like `mise dot history diff`
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< d1835f40762b2e46baf6f4d110b1e2e55a88ae05
     let snapshot_entry = store.latest_with_snapshot()?;
     let snapshot = snapshot_entry
@@ -217,8 +256,27 @@ pub(crate) async fn report() -> Result<HistoryReport> {
         .rev()
         .find_map(|entry| entry.checkpoint.tree.snapshot.as_deref());
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    let snapshot_entry = store.latest_with_snapshot()?;
+    let snapshot = snapshot_entry
+        .as_ref()
+        .and_then(|entry| entry.checkpoint.tree.snapshot.as_deref());
+||||||||| bd520bc1e
+    let snapshot = entries
+        .iter()
+        .rev()
+        .find_map(|entry| entry.checkpoint.tree.snapshot.as_deref());
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
     let snapshot = summary.snapshot.as_deref();
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/perf/bounded-dot-status
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
     let not_applied = match (store.repo(), snapshot) {
         (Some(repo), Some(snapshot)) => {
             match crate::system::history::held::unheld_entries(repo, snapshot, &walk) {
@@ -243,7 +301,15 @@ pub(crate) async fn report() -> Result<HistoryReport> {
         }
         _ => None,
     };
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    let health = permission_health(store.state_dir(), &walk);
+||||||||| abb46aeb8
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
     let home_move = match store.repo() {
         Some(repo) => {
             let published = |uuid: &str| summary.contains(uuid);
@@ -251,10 +317,16 @@ pub(crate) async fn report() -> Result<HistoryReport> {
         }
         None => None,
     };
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
 =======
     let health = permission_health(store.state_dir(), &walk);
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+    let health = permission_health(store.state_dir(), &walk);
+>>>>>>> origin/local/assembly-api-repair
     Ok(HistoryReport {
         enabled,
         tracked_entries: tracked.entries.len(),
@@ -262,13 +334,27 @@ pub(crate) async fn report() -> Result<HistoryReport> {
         local_entries: tracked.local.len(),
         omitted: walk.omitted,
         nested: walk.nested,
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< d1835f40762b2e46baf6f4d110b1e2e55a88ae05
         checkpoints: store.checkpoint_count()?,
 ||||||| bd520bc1e
         checkpoints: entries.len(),
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+        checkpoints: store.checkpoint_count()?,
+||||||||| bd520bc1e
+        checkpoints: entries.len(),
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
         checkpoints: summary.checkpoint_count(),
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/perf/bounded-dot-status
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
         latest,
         unsaved,
         not_applied,

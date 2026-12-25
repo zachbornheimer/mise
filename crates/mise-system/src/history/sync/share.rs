@@ -155,6 +155,7 @@ pub(crate) fn current(repo: &HistoryRepo, tracked: &TrackedSet) -> Result<ShareR
         // another machine's version is not this one's to compare against:
         // the live file is what this machine has
         let object = if held {
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< 80dd271f7f7e10a58dab05283f1351967ef4bbf7
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
             saved_object(repo, &head, &file.path, entry.policy.encrypt)?
@@ -168,6 +169,19 @@ pub(crate) fn current(repo: &HistoryRepo, tracked: &TrackedSet) -> Result<ShareR
 =======
             restored(objects, &file.path)?
 >>>>>>> origin/fix/dotfiles-sync-one-open-01a1ec37
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+            restored(objects, &file.path)?
+||||||||| b7b167606
+            repo.restored_object_at(&head, &file.path)?
+=========
+            saved_object(repo, &head, &file.path, entry.policy.encrypt)?
+>>>>>>>>> Temporary merge branch 2
+=======
+            saved_object(&file.path, entry.policy.encrypt, repo, &head, &|path| {
+                restored(objects, path)
+            })?
+>>>>>>> origin/local/assembly-api-repair
         } else if let Some(live) = usable_live(repo, &local)? {
             // a file missing here while its stream was not selected is not
             // a deletion this machine made: without a base, the pull
@@ -181,6 +195,7 @@ pub(crate) fn current(repo: &HistoryRepo, tracked: &TrackedSet) -> Result<ShareR
             // a directory or unreadable path where the file belongs is that
             // path's own conflict, decided when the pull plans it, not a
             // reason to stop every other file
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< 80dd271f7f7e10a58dab05283f1351967ef4bbf7
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
             saved_object(repo, &head, &file.path, entry.policy.encrypt)?
@@ -194,6 +209,19 @@ pub(crate) fn current(repo: &HistoryRepo, tracked: &TrackedSet) -> Result<ShareR
 =======
             restored(objects, &file.path)?
 >>>>>>> origin/fix/dotfiles-sync-one-open-01a1ec37
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+            restored(objects, &file.path)?
+||||||||| b7b167606
+            repo.restored_object_at(&head, &file.path)?
+=========
+            saved_object(repo, &head, &file.path, entry.policy.encrypt)?
+>>>>>>>>> Temporary merge branch 2
+=======
+            saved_object(&file.path, entry.policy.encrypt, repo, &head, &|path| {
+                restored(objects, path)
+            })?
+>>>>>>> origin/local/assembly-api-repair
         };
         if let Some((mode, oid)) = object {
             found.file = Some(SharedFile { local, mode, oid });
@@ -261,10 +289,11 @@ pub(crate) fn current(repo: &HistoryRepo, tracked: &TrackedSet) -> Result<ShareR
 /// save that records an incoming file while a pull is paused stores it
 /// encrypted before that, so the tracked entry's own policy decides too.
 fn saved_object(
-    repo: &HistoryRepo,
-    head: &str,
     path: &str,
     entry_encrypts: bool,
+    repo: &HistoryRepo,
+    head: &str,
+    restored: &dyn Fn(&str) -> Result<Option<(String, String)>>,
 ) -> Result<Option<(String, String)>> {
     let Some(object) = repo.object_at(head, path)? else {
         return Ok(None);
@@ -278,7 +307,7 @@ fn saved_object(
         return super::files::decrypt(repo, path, &object, console::user_attended_stderr())
             .map(Some);
     }
-    repo.restored_object_at(head, path)
+    restored(path)
 }
 
 /// The version of `path` this machine last held, from its stream's frozen
@@ -419,6 +448,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             }],
             recipients: vec![key.to_public().to_string()],
             ..Default::default()

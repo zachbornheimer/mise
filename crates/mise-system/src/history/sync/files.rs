@@ -735,7 +735,7 @@ pub(crate) fn enrolled_paths(
         if !seen.insert(entry.object_id()) {
             continue;
         }
-        let manifest = crate::history::manifest::Manifest::read_gix_entry(&entry)?;
+        let manifest = crate::history::manifest::Manifest::read_gix_entry(&entry, false)?;
         protected.extend(manifest.encrypted_paths());
     }
     Ok(())
@@ -1217,7 +1217,7 @@ pub(crate) fn merge_lines(
     {
         return Ok(None);
     }
-    let Some(merged) = repo.merge3(&base_bytes, &local_bytes, &remote_bytes)? else {
+    let Some(merged) = repo.merge3(&base_bytes, &local_bytes, &remote_bytes, false)? else {
         return Ok(None);
     };
     if !encrypted {
@@ -1770,6 +1770,7 @@ mod tests {
                 variants: vec![],
                 exclude: None,
                 include: None,
+                merge: None,
             }],
             recipients: vec![key.to_public().to_string()],
             ..Default::default()

@@ -727,6 +727,7 @@ impl HistoryRepo {
             return Ok(None);
         }
         let git = GitPlumbing::new(Self::path_in(state_dir));
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
         let created = create && !git.exists();
         if create {
@@ -741,6 +742,19 @@ impl HistoryRepo {
 =======
         git.init_bare()
             .wrap_err_with(|| format!("initializing {}", display_path(git.git_dir())))?;
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+        git.init_bare()
+            .wrap_err_with(|| format!("initializing {}", display_path(git.git_dir())))?;
+=======
+        let created = create && !git.exists();
+        if create {
+            git.init_bare()
+                .wrap_err_with(|| format!("initializing {}", display_path(git.git_dir())))?;
+        } else if !git.exists() {
+            return Ok(None);
+        }
+>>>>>>> origin/local/assembly-api-repair
         // Written before anything reads or merges this history: a repository
         // created before this existed gains it on its next open here.
         Self::write_no_text_merge(&git).wrap_err_with(|| {
@@ -749,7 +763,23 @@ impl HistoryRepo {
                 display_path(git.git_dir())
             )
         })?;
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+||||||||| abb46aeb8
+        git.init_bare()
+            .wrap_err_with(|| format!("initializing {}", display_path(git.git_dir())))?;
+=========
+        let created = create && !git.exists();
+        if create {
+            git.init_bare()
+                .wrap_err_with(|| format!("initializing {}", display_path(git.git_dir())))?;
+        } else if !git.exists() {
+            return Ok(None);
+        }
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
         // the binary may exist and still be unusable (a stub, a broken
         // install): probe it once so callers can say capture is unavailable
         git.run(PlumbingCall::new(["rev-parse", "--is-bare-repository"]))
@@ -759,16 +789,32 @@ impl HistoryRepo {
             transient: Default::default(),
             object_hash: Default::default(),
         };
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< 22a7cd69240fc90059bcdaca846a154218644edf
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+        repo.disable_text_merges()?;
+||||||||| abb46aeb8
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
         if created {
             // whatever reaches `home/` from now on, by a capture or a pull,
             // is in this `~`: see `super::home_root`
             super::home_root::record(&repo, &Default::default())?;
         }
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| af6f6e57c
 =======
         repo.disable_text_merges()?;
 >>>>>>> origin/fix/dot-encrypted-merge
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+        // this private history is mise's alone: its attributes file holds the
+        // no-text-merge line and nothing else
+        repo.disable_text_merges()?;
+>>>>>>> origin/local/assembly-api-repair
         if !repo.list_refs("refs/checkpoints/")?.is_empty() {
             bail!(
                 "this store uses the old unreleased checkpoint format; use a separate MISE_STATE_DIR for the new history format; existing data has not been changed"
@@ -1048,6 +1094,7 @@ impl HistoryRepo {
             root.files.retain(|rel| !encrypted.contains(rel));
             for rel in encrypted {
                 let live = root.path.join(&rel);
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
                 let metadata = std::fs::symlink_metadata(&live)?;
                 let (mode, bytes) = if metadata.file_type().is_symlink() {
@@ -1096,6 +1143,65 @@ impl HistoryRepo {
                 } else {
                     bail!("cannot encrypt non-file {}", display_path(&live));
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+                let metadata = match std::fs::symlink_metadata(&live) {
+                    Ok(metadata) => metadata,
+                    Err(error) if super::health::is_permission_denied(&error) => {
+                        Self::push_denial(&mut denied, &live, &error);
+                        continue;
+                    }
+                    Err(error) => return Err(error.into()),
+||||||||| b7b167606
+                let metadata = std::fs::symlink_metadata(&live)?;
+                let (mode, bytes) = if metadata.file_type().is_symlink() {
+                    (
+                        "120000",
+                        path_bytes(&std::fs::read_link(&live)?).into_owned(),
+                    )
+                } else if metadata.is_file() {
+                    #[cfg(unix)]
+                    let executable = {
+                        use std::os::unix::fs::PermissionsExt;
+                        metadata.permissions().mode() & 0o100 != 0
+                    };
+                    #[cfg(not(unix))]
+                    let executable = false;
+                    let bytes = mise_util::agecrypt::read_bounded(
+                        std::fs::File::open(&live)?,
+                        mise_util::agecrypt::MAX_PLAINTEXT_BYTES,
+                    )?;
+                    (if executable { "100755" } else { "100644" }, bytes)
+                } else {
+                    bail!("cannot encrypt non-file {}", display_path(&live));
+=========
+                let metadata = std::fs::symlink_metadata(&live)?;
+                let (mode, bytes) = if metadata.file_type().is_symlink() {
+                    (
+                        "120000",
+                        path_bytes(&std::fs::read_link(&live)?).into_owned(),
+                    )
+                } else if metadata.is_file() {
+                    #[cfg(unix)]
+                    let executable = {
+                        use std::os::unix::fs::PermissionsExt;
+                        metadata.permissions().mode() & 0o100 != 0
+                    };
+                    #[cfg(not(unix))]
+                    let executable = match in_history.get(&history_path(&root.label, &rel)?) {
+                        Some(previous) => self.previous_executable(previous)?,
+                        None => false,
+                    };
+                    let bytes = mise_util::agecrypt::read_bounded(
+                        std::fs::File::open(&live)?,
+                        mise_util::agecrypt::MAX_PLAINTEXT_BYTES,
+                    )?;
+                    (if executable { "100755" } else { "100644" }, bytes)
+                } else {
+                    bail!("cannot encrypt non-file {}", display_path(&live));
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
                 let metadata = match std::fs::symlink_metadata(&live) {
                     Ok(metadata) => metadata,
                     Err(error) if super::health::is_permission_denied(&error) => {
@@ -1124,7 +1230,7 @@ impl HistoryRepo {
                 }
                 #[cfg(test)]
                 CAPTURE_READS.with(|count| count.set(count.get() + 1));
-                let read = Self::read_encrypted(&live, &metadata);
+                let read = self.read_encrypted(&live, &metadata, previous.as_ref());
                 let (mode, bytes) = match read {
                     Ok(read) => read,
                     Err(error)
@@ -1403,6 +1509,7 @@ impl HistoryRepo {
         self.compose(&self.empty_object("tree")?, &overlays)
     }
 
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
     /// Whether history already records `path` as executable. NTFS has no
     /// executable bit, so a save from there keeps the recorded mode, like
@@ -1487,6 +1594,183 @@ impl HistoryRepo {
             reason: error.to_string(),
         });
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+    /// The bytes of an encrypted file, or why they could not be read.
+    /// A permission denial is omitted by the caller; every other error fails
+    /// the snapshot, as an encrypted read did before.
+    fn read_encrypted(
+        live: &Path,
+        metadata: &std::fs::Metadata,
+    ) -> Result<(&'static str, Vec<u8>)> {
+        if metadata.file_type().is_symlink() {
+            return Ok((
+                "120000",
+                path_bytes(&std::fs::read_link(live)?).into_owned(),
+            ));
+        }
+        if metadata.is_file() {
+            #[cfg(unix)]
+            let executable = {
+                use std::os::unix::fs::PermissionsExt;
+                metadata.permissions().mode() & 0o100 != 0
+            };
+            #[cfg(not(unix))]
+            let executable = false;
+            let bytes = mise_util::agecrypt::read_bounded(
+                std::fs::File::open(live)?,
+                mise_util::agecrypt::MAX_PLAINTEXT_BYTES,
+            )?;
+            return Ok((if executable { "100755" } else { "100644" }, bytes));
+        }
+        bail!("cannot encrypt non-file {}", display_path(live))
+    }
+
+    /// Names a permission denial once. The reason keeps the operating-system
+    /// error and nothing else, so a report can render it without parsing.
+    fn push_denial(
+        denied: &mut Vec<super::store::PathReason>,
+        path: &Path,
+        error: &std::io::Error,
+    ) {
+        let path = display_path(path);
+        if denied.iter().any(|found| found.path == path) {
+            return;
+        }
+        denied.push(super::store::PathReason {
+            path,
+            reason: error.to_string(),
+        });
+||||||||| b7b167606
+=========
+    /// Whether history already records `path` as executable. NTFS has no
+    /// executable bit, so a save from there keeps the recorded mode, like
+    /// Git's `core.fileMode = false`, instead of committing the bit's removal.
+    #[cfg(any(not(unix), test))]
+    fn recorded_executable(&self, head: Option<&str>, path: &str) -> Result<bool> {
+        let Some(head) = head else {
+            return Ok(false);
+        };
+        match self.object_at(head, path)? {
+            Some(previous) => self.previous_executable(&previous),
+            None => Ok(false),
+        }
+    }
+
+    /// Whether a previously saved object of an encrypted path was executable:
+    /// an envelope records the real mode (its tree entry is always `100644`),
+    /// while a file saved before encryption was enabled is a plain entry.
+    #[cfg(any(not(unix), test))]
+    fn previous_executable(&self, previous: &(String, String)) -> Result<bool> {
+        // a directory or symlink there holds no file mode, and its object is
+        // not a blob an envelope could be read from
+        if !matches!(previous.0.as_str(), "100644" | "100755") {
+            return Ok(false);
+        }
+        // an unparsable envelope marker is plaintext that merely starts like
+        // one, so it only falls back to the entry's own mode
+        Ok(
+            match super::sync::files::envelope_mode(self, previous)
+                .ok()
+                .flatten()
+            {
+                Some(mode) => mode == "100755",
+                None => previous.0 == "100755",
+            },
+        )
+>>>>>>>>> Temporary merge branch 2
+=======
+    /// Whether history already records `path` as executable. NTFS has no
+    /// executable bit, so a save from there keeps the recorded mode, like
+    /// Git's `core.fileMode = false`, instead of committing the bit's removal.
+    #[cfg(any(not(unix), test))]
+    fn recorded_executable(&self, head: Option<&str>, path: &str) -> Result<bool> {
+        let Some(head) = head else {
+            return Ok(false);
+        };
+        match self.object_at(head, path)? {
+            Some(previous) => self.previous_executable(&previous),
+            None => Ok(false),
+        }
+    }
+
+    /// Whether a previously saved object of an encrypted path was executable:
+    /// an envelope records the real mode (its tree entry is always `100644`),
+    /// while a file saved before encryption was enabled is a plain entry.
+    #[cfg(any(not(unix), test))]
+    fn previous_executable(&self, previous: &(String, String)) -> Result<bool> {
+        // a directory or symlink there holds no file mode, and its object is
+        // not a blob an envelope could be read from
+        if !matches!(previous.0.as_str(), "100644" | "100755") {
+            return Ok(false);
+        }
+        // an unparsable envelope marker is plaintext that merely starts like
+        // one, so it only falls back to the entry's own mode
+        Ok(
+            match super::sync::files::envelope_mode(self, previous)
+                .ok()
+                .flatten()
+            {
+                Some(mode) => mode == "100755",
+                None => previous.0 == "100755",
+            },
+        )
+    }
+
+    /// The bytes of an encrypted file, or why they could not be read.
+    /// A permission denial is omitted by the caller; every other error fails
+    /// the snapshot, as an encrypted read did before. `previous` is the
+    /// version history already holds: where the file system has no
+    /// executable bit, its recorded mode is kept.
+    #[cfg_attr(unix, allow(unused_variables))]
+    fn read_encrypted(
+        &self,
+        live: &Path,
+        metadata: &std::fs::Metadata,
+        previous: Option<&(String, String)>,
+    ) -> Result<(&'static str, Vec<u8>)> {
+        if metadata.file_type().is_symlink() {
+            return Ok((
+                "120000",
+                path_bytes(&std::fs::read_link(live)?).into_owned(),
+            ));
+        }
+        if metadata.is_file() {
+            #[cfg(unix)]
+            let executable = {
+                use std::os::unix::fs::PermissionsExt;
+                metadata.permissions().mode() & 0o100 != 0
+            };
+            #[cfg(not(unix))]
+            let executable = match previous {
+                Some(previous) => self.previous_executable(previous)?,
+                None => false,
+            };
+            let bytes = mise_util::agecrypt::read_bounded(
+                std::fs::File::open(live)?,
+                mise_util::agecrypt::MAX_PLAINTEXT_BYTES,
+            )?;
+            return Ok((if executable { "100755" } else { "100644" }, bytes));
+        }
+        bail!("cannot encrypt non-file {}", display_path(live))
+    }
+
+    /// Names a permission denial once. The reason keeps the operating-system
+    /// error and nothing else, so a report can render it without parsing.
+    fn push_denial(
+        denied: &mut Vec<super::store::PathReason>,
+        path: &Path,
+        error: &std::io::Error,
+    ) {
+        let path = display_path(path);
+        if denied.iter().any(|found| found.path == path) {
+            return;
+        }
+        denied.push(super::store::PathReason {
+            path,
+            reason: error.to_string(),
+        });
+>>>>>>> origin/local/assembly-api-repair
     }
 
     /// One level of tree from an `ls-tree`-style listing.
@@ -3251,12 +3535,26 @@ impl HistoryRepo {
             .filter(|tree| !tree.is_empty())
             .ok_or_else(|| eyre::eyre!("Git did not return a merged tree"))?
             .to_owned();
-        let mut conflicts: Vec<String> = fields
+        let conflicts: Vec<String> = fields
             .filter(|path| !path.is_empty())
             .map(str::to_owned)
             .collect();
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
         self.merge_union_paths(local, remote, tree, conflicts)
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+        let tree = self.refuse_merged_ciphertext(&tree, local, remote, &mut conflicts)?;
+        Ok((tree, conflicts))
+||||||||| b7b167606
+        Ok((tree, conflicts))
+=========
+        self.merge_union_paths(local, remote, tree, conflicts)
+=======
+        let (tree, mut conflicts) = self.merge_union_paths(local, remote, tree, conflicts)?;
+        let tree = self.refuse_merged_ciphertext(&tree, local, remote, &mut conflicts)?;
+        Ok((tree, conflicts))
+>>>>>>> origin/local/assembly-api-repair
     }
 
     /// Resolves the conflicts of `merge = "union"` files in a merged tree, the
@@ -3330,12 +3628,17 @@ impl HistoryRepo {
             return Ok((tree, unresolved));
         }
         Ok((self.compose(&tree, &overlays)?, unresolved))
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
         Ok((tree, conflicts))
 =======
         let tree = self.refuse_merged_ciphertext(&tree, local, remote, &mut conflicts)?;
         Ok((tree, conflicts))
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
     }
 
     /// Replace an encrypted blob git synthesized (conflict markers, or a clean
@@ -3475,6 +3778,7 @@ impl HistoryRepo {
         std::fs::write(&b, base)?;
         std::fs::write(&o, ours)?;
         std::fs::write(&t, theirs)?;
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< cbbc6e35f2f6259e1df9aa3547a009347b68aa70
         let mut args = vec!["merge-file", "-p"];
         if union {
@@ -3517,6 +3821,62 @@ impl HistoryRepo {
             &t.to_string_lossy(),
         ]))?;
 >>>>>>> origin/fix/keep-both-additions-01a1fb11
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+        let output = self.git.output_unchecked(PlumbingCall::new([
+            "merge-file",
+            "-p",
+            "--diff3",
+            "-L",
+            "local",
+            "-L",
+            "base",
+            "-L",
+            "remote",
+            &o.to_string_lossy(),
+            &b.to_string_lossy(),
+            &t.to_string_lossy(),
+        ]))?;
+||||||||| b7b167606
+        let output = self.git.output_unchecked(PlumbingCall::new([
+            "merge-file",
+            "-p",
+            "-L",
+            "local",
+            "-L",
+            "base",
+            "-L",
+            "remote",
+            &o.to_string_lossy(),
+            &b.to_string_lossy(),
+            &t.to_string_lossy(),
+        ]))?;
+=========
+        let mut args = vec!["merge-file", "-p"];
+        if union {
+            args.push("--union");
+        }
+        let (o, b, t) = (
+            o.to_string_lossy(),
+            b.to_string_lossy(),
+            t.to_string_lossy(),
+        );
+        args.extend(["-L", "local", "-L", "base", "-L", "remote", &o, &b, &t]);
+        let output = self.git.output_unchecked(PlumbingCall::new(args))?;
+>>>>>>>>> Temporary merge branch 2
+=======
+        let mut args = vec!["merge-file", "-p", "--diff3"];
+        if union {
+            args.push("--union");
+        }
+        let (o, b, t) = (
+            o.to_string_lossy(),
+            b.to_string_lossy(),
+            t.to_string_lossy(),
+        );
+        args.extend(["-L", "local", "-L", "base", "-L", "remote", &o, &b, &t]);
+        let output = self.git.output_unchecked(PlumbingCall::new(args))?;
+>>>>>>> origin/local/assembly-api-repair
         // exit status is the number of conflicts; negative on error
         match output.status.code() {
             Some(0) => Ok(Some(output.stdout)),
@@ -3528,6 +3888,7 @@ impl HistoryRepo {
         }
     }
 
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< cbbc6e35f2f6259e1df9aa3547a009347b68aa70
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
     /// Copies every ref (and the objects behind them) into the repository at
@@ -3561,6 +3922,35 @@ impl HistoryRepo {
 =======
 ||||||| c759f87ba
 =======
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+=======
+    /// Copies every ref (and the objects behind them) into the repository at
+    /// `destination`, as a `+refs/*:refs/*` fetch would. The refspec's globs
+    /// would reach MSYS2's git expanded against the working directory, so this
+    /// is a mirror push instead, run as plumbing: the user's push settings
+    /// (`push.gpgSign`, `push.pushOption`) would fail a push to a local
+    /// repository.
+    pub(crate) fn mirror_into(&self, destination: &Path) -> Result<()> {
+        // a mirror push of no refs fails, where the fetch did nothing
+        if self.list_refs("refs/")?.is_empty() {
+            return Ok(());
+        }
+        let url = url::Url::from_file_path(destination)
+            .map_err(|_| eyre::eyre!("cannot address {}", display_path(destination)))?;
+        self.git.run(PlumbingCall::new([
+            // the user's configuration is not read, so `GIT_PROTOCOL_FROM_USER=0`
+            // would otherwise refuse the file transport of this private copy
+            "-c",
+            "protocol.file.allow=always",
+            "push",
+            "--quiet",
+            "--mirror",
+            url.as_str(),
+        ]))
+    }
+
+>>>>>>> origin/local/assembly-api-repair
     /// Two machines appended different lines at the same spot. `git merge-file`
     /// reports a conflict whose base side is empty, which is not a clash: neither
     /// side deleted or changed anything the other kept. Both additions stand, in
@@ -3593,7 +3983,41 @@ impl HistoryRepo {
 >>>>>>> origin/fix/keep-both-additions-01a1fb11
     /// Runs a network command with the user's git configuration, bounded
     /// by `history.network_timeout`. `0` waits without a limit.
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+||||||||| abb46aeb8
+    /// Runs a network command with the user's git configuration.
+=========
+    /// Copies every ref (and the objects behind them) into the repository at
+    /// `destination`, as a `+refs/*:refs/*` fetch would. The refspec's globs
+    /// would reach MSYS2's git expanded against the working directory, so this
+    /// is a mirror push instead, run as plumbing: the user's push settings
+    /// (`push.gpgSign`, `push.pushOption`) would fail a push to a local
+    /// repository.
+    pub(crate) fn mirror_into(&self, destination: &Path) -> Result<()> {
+        // a mirror push of no refs fails, where the fetch did nothing
+        if self.list_refs("refs/")?.is_empty() {
+            return Ok(());
+        }
+        let url = url::Url::from_file_path(destination)
+            .map_err(|_| eyre::eyre!("cannot address {}", display_path(destination)))?;
+        self.git.run(PlumbingCall::new([
+            // the user's configuration is not read, so `GIT_PROTOCOL_FROM_USER=0`
+            // would otherwise refuse the file transport of this private copy
+            "-c",
+            "protocol.file.allow=always",
+            "push",
+            "--quiet",
+            "--mirror",
+            url.as_str(),
+        ]))
+    }
+
+    /// Runs a network command with the user's git configuration.
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
     pub(crate) fn network<'a>(
         &self,
         args: impl IntoIterator<Item = &'a str>,

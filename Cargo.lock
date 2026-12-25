@@ -7716,16 +7716,40 @@ dependencies = [
  "vfox",
  "walkdir 3.1.1",
  "which",
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 <<<<<<< a2794cae085c9f732620521b2b9e4867bba8cea8
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+ "windows-sys 0.61.2",
+<<<<<<<<< Temporary merge branch 1
+ "yaml-edit",
+||||||||| abb46aeb8
+=========
+||||||||| b7b167606
+ "windows-sys 0.61.2",
+=========
+=======
+>>>>>>> origin/local/assembly-api-repair
  "windows-sys 0.101.0",
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
  "xattr",
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+ "yaml-edit",
+>>>>>>> origin/local/assembly-api-repair
  "zeroize",
+<<<<<<< b94211efdf93806ef9ab12bcec208b018403a170
 ||||||| 834d2f640
  "windows-sys 0.61.2",
 =======
  "windows-sys 0.61.2",
  "yaml-edit",
 >>>>>>> origin/fix/dotfiles-sync-source-a165f59
+||||||| merged common ancestors
+>>>>>>>>> Temporary merge branch 2
+=======
+>>>>>>> origin/local/assembly-api-repair
 ]
 
 [[package]]
