@@ -1651,40 +1651,48 @@ impl Store {
     }
 }
 
-/// The commits above `last` on a linear branch, oldest first, or `None` when
-/// the head is not a linear descendant of `last`.
+/// The commits the head reaches that `last` does not, oldest first, or `None`
+/// when `last` is not an ancestor of the head.
 ///
-/// Only a linear suffix can be appended safely: a merge carries side ancestry
-/// that an index built from the first-parent walk would silently omit, and a
-/// topological walk of the whole branch can reach `last` before that side
-/// ancestry. Any commit with other than one parent therefore sends the caller
-/// back to the full rebuild.
+/// The walk is `git rev-list --topo-order ^last head`, so a merge's side
+/// ancestry is included exactly when the index does not already hold it.
+/// Requiring a linear suffix sent every machine back to a full replay of the
+/// whole history whenever a sync merged another machine's work, and that
+/// replay ran inside the operation lock for minutes.
+///
+/// `last` is an ancestor of the head exactly when some walked commit has it
+/// as a parent: the commit just above `last` on any path from the head is
+/// not itself an ancestor of `last`.
 fn fresh_history(repo: &HistoryRepo, last: &str) -> Result<Option<Vec<(String, String)>>> {
     let gix = repo.gix()?;
     let Some(mut head) = gix.try_find_reference(HistoryRepo::HISTORY_REF)? else {
         return Ok(None);
     };
-    let mut commit = head.peel_to_id()?.detach();
+    let head = head.peel_to_id()?.detach();
+    let last = gix::ObjectId::from_hex(last.as_bytes())?;
+    if head == last {
+        return Ok(Some(vec![]));
+    }
+    let commits = gix::traverse::commit::topo::Builder::new(&gix)
+        .with_tips([head])
+        .with_ends([last])
+        .sorting(gix::traverse::commit::topo::Sorting::TopoOrder)
+        .build()?;
     let mut fresh = vec![];
-    loop {
-        let id = commit.to_string();
-        if id == last {
-            fresh.reverse();
-            return Ok(Some(fresh));
-        }
-        let object = gix.find_commit(commit)?;
-        let mut parents = object.parent_ids();
-        let Some(parent) = parents.next() else {
-            return Ok(None);
-        };
-        if parents.next().is_some() {
-            return Ok(None);
-        }
+    let mut connected = false;
+    for commit in commits {
+        let commit = commit?;
+        let object = gix.find_commit(commit.id)?;
+        connected |= object.parent_ids().any(|parent| parent == last);
         let message = object.message_raw()?;
         let message = String::from_utf8_lossy(message.as_ref()).trim().to_string();
-        fresh.push((id, message));
-        commit = parent.detach();
+        fresh.push((commit.id.to_string(), message));
     }
+    if !connected {
+        return Ok(None);
+    }
+    fresh.reverse();
+    Ok(Some(fresh))
 }
 
 /// Modes a capture observed for paths the saved manifest does not enroll.
@@ -1700,6 +1708,14 @@ fn retain_unenrolled_modes(
     repo: &HistoryRepo,
     commit: &str,
 ) -> Result<()> {
+    // a full rebuild calls this for every checkpoint, and reading the
+    // manifest dominated it; only a mode the commit lacks needs the manifest
+    if captured
+        .keys()
+        .all(|display| checkpoint.tree.modes.contains_key(display))
+    {
+        return Ok(());
+    }
     let Some(manifest) = super::manifest::Manifest::read(repo, commit)? else {
         return Ok(());
     };
