@@ -20,3 +20,4 @@ local/assembly-api-repair
 perf/dot-watch-single-open
 fix/rustup-install-timeout
 fix/dot-sync-lock-queue
+fix/shim-unset-latest
