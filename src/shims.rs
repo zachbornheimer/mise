@@ -10,7 +10,9 @@ use crate::backend::backend_type::BackendType;
 use crate::config::{Config, ConfigMap, Settings, SettingsExt, load_command_wrappers};
 use crate::file::{GENERATED_SHELL_SHIM_HEADER, display_path, is_generated_shell_shim};
 use crate::lock_file::LockFile;
-use crate::toolset::{ToolSource, ToolVersion, ToolVersionList, Toolset};
+use crate::toolset::{
+    InstallOptions, ResolveOptions, ToolRequest, ToolSource, ToolVersion, ToolVersionList, Toolset,
+};
 use crate::{backend, dirs, env, fake_asdf, file};
 use color_eyre::eyre::{Result, bail, eyre};
 use eyre::WrapErr;
@@ -2715,6 +2717,165 @@ fn no_version_message(bin_name: &str, tvs: &[ToolVersion]) -> String {
         );
     }
     msg
+}
+
+/// Treat a shim with no configured version as `@latest`: resolve the latest version meeting the
+/// backend's requirements (installing it when needed; falling back to the newest installed version
+/// when the remote cannot be reached), write `latest` for the tool to the global config, and run it.
+/// Returns the executable to run, with the tool added to the toolset so the child gets its env.
+pub async fn auto_configure_latest(
+    config: &mut Arc<Config>,
+    ts: &mut Toolset,
+    tvs: &[ToolVersion],
+    shim_name: &str,
+    bin_name: &str,
+) -> Result<Option<PathBuf>> {
+    // `shims.fallback_to_installed` opts out of configuring a version: it runs the newest installed
+    // version without writing a config.
+    if Settings::get().shims.fallback_to_installed {
+        return Ok(None);
+    }
+    // A configured tool that is named like the command owns it, even when its version is missing
+    // and another installed tool also ships the executable.
+    if ts
+        .versions
+        .keys()
+        .any(|ba| ba.matches_bin_name(shim_name) || ba.matches_bin_name(bin_name))
+    {
+        return Ok(None);
+    }
+    let unconfigured = tvs
+        .iter()
+        .filter(|tv| !ts.versions.keys().any(|ba| ba.short == tv.ba().short))
+        .cloned()
+        .collect_vec();
+    let Some(seed) = preferred_installed_version(&unconfigured).cloned() else {
+        return Ok(None);
+    };
+    let ba = seed.request.ba().clone();
+    let config_path = crate::config::global_config_path();
+    let source = ToolSource::MiseToml(config_path.clone());
+    let request =
+        ToolRequest::new_with_options(ba.clone(), "latest", Default::default(), source.clone())?;
+    let resolve_options = ResolveOptions {
+        latest_versions: true,
+        ..Default::default()
+    };
+    let resolved = match request.resolve(config, &resolve_options).await {
+        Ok(tv) => tv,
+        Err(err) => {
+            debug!(
+                "shim[{bin_name}] could not resolve {}@latest ({err:#}); using newest installed {}",
+                ba.short, seed.version
+            );
+            seed.clone()
+        }
+    };
+    let mut chosen = resolved.clone();
+    let backend = chosen.backend()?;
+    if !backend.is_version_installed(config, &chosen, true) {
+        let exact_request = ToolRequest::new_with_options(
+            ba.clone(),
+            &chosen.version,
+            Default::default(),
+            source.clone(),
+        )?;
+        match ts
+            .install_all_versions(
+                config,
+                vec![exact_request],
+                &InstallOptions {
+                    reason: "shim".to_string(),
+                    hide_success_summary: true,
+                    raw: true,
+                    yes: true,
+                    reload_config: false,
+                    ..Default::default()
+                },
+            )
+            .await
+        {
+            Ok(installed) => {
+                if let Some(tv) = installed
+                    .into_iter()
+                    .find(|tv| tv.version == chosen.version || tv.version == resolved.version)
+                {
+                    chosen = tv;
+                }
+            }
+            Err(err) => {
+                debug!(
+                    "shim[{bin_name}] could not install {}@{} ({err:#}); using newest installed {}",
+                    ba.short, chosen.version, seed.version
+                );
+                chosen = seed.clone();
+            }
+        }
+    }
+    let mut run_tv = chosen.clone();
+    let mut bin = backend_which_shim(
+        chosen.backend()?.as_ref(),
+        config,
+        &chosen,
+        shim_name,
+        bin_name,
+    )
+    .await?;
+    if bin.is_none() && chosen.version != seed.version {
+        run_tv = seed.clone();
+        bin = backend_which_shim(seed.backend()?.as_ref(), config, &seed, shim_name, bin_name)
+            .await?;
+    }
+    let Some(bin) = bin else {
+        return Ok(None);
+    };
+    let config_existed = config_path.exists();
+    let write_result = write_latest_to_config(&config_path, &ba, source.clone()).await;
+    let config_display = config_path.display().to_string();
+    match (config_existed, write_result) {
+        (true, Ok(())) => warn!(
+            "No version is set for shim {bin_name}; using latest {}@{} and setting {} = \"latest\" in {config_display}",
+            ba.short, run_tv.version, ba.short
+        ),
+        (false, Ok(())) => warn!(
+            "No version is set for shim {bin_name}; using latest {}@{}; global config {config_display} did not exist, creating it with {} = \"latest\"",
+            ba.short, run_tv.version, ba.short
+        ),
+        (true, Err(err)) => warn!(
+            "No version is set for shim {bin_name}; using latest {}@{} (could not write {config_display}: {err:#})",
+            ba.short, run_tv.version
+        ),
+        (false, Err(err)) => warn!(
+            "No version is set for shim {bin_name}; using latest {}@{}; global config {config_display} did not exist and could not be created ({err:#})",
+            ba.short, run_tv.version
+        ),
+    }
+    let mut tvl = ToolVersionList::new(run_tv.request.ba().clone(), source);
+    tvl.requests.push(run_tv.request.clone());
+    tvl.versions.push(run_tv.clone());
+    ts.versions.insert(run_tv.request.ba().clone(), tvl);
+    debug!(
+        "shim[{bin_name}] no version configured, using latest {}@{}: {}",
+        ba.short,
+        run_tv.version,
+        display_path(&bin)
+    );
+    Ok(Some(bin))
+}
+
+/// Persist `tool = "latest"` in the global config, preserving the rest of the file. The file is
+/// read under its config lock after acquiring it so racing shims merge rather than overwrite.
+async fn write_latest_to_config(
+    path: &Path,
+    ba: &Arc<BackendArg>,
+    source: ToolSource,
+) -> Result<()> {
+    let request = ToolRequest::new_with_options(ba.clone(), "latest", Default::default(), source)?;
+    let (lock, cf) = crate::config::config_file::lock_and_parse_or_init(path).await?;
+    cf.replace_versions(ba.as_ref(), vec![request])?;
+    cf.save()?;
+    drop(lock);
+    Ok(())
 }
 
 /// With `shims.fallback_to_installed`, the executable of the preferred installed version of a tool
