@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+
+# A shim for a tool no config selects resolves the latest version, installs it when needed,
+# warns, and writes `latest` to the global config. Offline it uses the newest installed version.
+export PATH="$MISE_DATA_DIR/shims:$PATH"
+export MISE_NOT_FOUND_AUTO_INSTALL=0
+export MISE_NOT_FOUND_SYSTEM_FALLBACK=0
+
+rm -rf "$MISE_DATA_DIR/plugins/tiny"
+ln -s "$ROOT/test/data/plugins/tiny" "$MISE_DATA_DIR/plugins/tiny"
+mise install tiny@1.0.0 tiny@2.0.0
+mise reshim
+
+mkdir project && cd project || exit 1
+
+# Offline: the newest installed version runs, warns, and `latest` is persisted.
+offline_config="$PWD/offline.toml"
+printf '' >"$offline_config"
+output="$(MISE_GLOBAL_CONFIG_FILE="$offline_config" MISE_OFFLINE=1 rtx-tiny 2>&1)"
+assert_contains "echo '$output'" "rtx-tiny: v2.0.0"
+assert_contains "echo '$output'" "mise WARN"
+assert_contains "echo '$output'" "No version is set for shim rtx-tiny"
+assert_contains "echo '$output'" "tiny@2.0.0"
+assert_contains "echo '$output'" "$offline_config"
+assert_not_contains "echo '$output'" "did not exist"
+assert_contains "cat '$offline_config'" 'tiny = "latest"'
+
+# Online: latest resolves and installs, warns, and a missing global config is created loudly.
+fresh_config="$PWD/fresh.toml"
+output="$(MISE_GLOBAL_CONFIG_FILE="$fresh_config" rtx-tiny 2>&1)"
+assert_contains "echo '$output'" "rtx-tiny: v3.1.0"
+assert_contains "echo '$output'" "mise WARN"
+assert_contains "echo '$output'" "No version is set for shim rtx-tiny"
+assert_contains "echo '$output'" "tiny@3.1.0"
+assert_contains "echo '$output'" "$fresh_config"
+assert_contains "echo '$output'" "did not exist"
+assert_contains "echo '$output'" "creating it"
+assert_contains "cat '$fresh_config'" 'tiny = "latest"'
+
+# An existing global config keeps its contents when `latest` is added.
+existing_config="$PWD/existing.toml"
+printf '[settings]\nnot_found_auto_install = false\n' >"$existing_config"
+output="$(MISE_GLOBAL_CONFIG_FILE="$existing_config" rtx-tiny 2>&1)"
+assert_contains "echo '$output'" "rtx-tiny: v3.1.0"
+assert_contains "echo '$output'" "mise WARN"
+assert_contains "echo '$output'" "$existing_config"
+assert_not_contains "echo '$output'" "did not exist"
+assert_contains "cat '$existing_config'" "not_found_auto_install = false"
+assert_contains "cat '$existing_config'" 'tiny = "latest"'
+
+# A configured version runs as before: no warning and no rewrite.
+configured_config="$PWD/configured.toml"
+printf '[tools]\ntiny = "1.0.0"\n' >"$configured_config"
+output="$(MISE_GLOBAL_CONFIG_FILE="$configured_config" rtx-tiny 2>&1)"
+assert_contains "echo '$output'" "rtx-tiny: v1.0.0"
+assert_not_contains "echo '$output'" "mise WARN"
+assert_not_contains "cat '$configured_config'" "latest"
