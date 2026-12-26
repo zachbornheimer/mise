@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026.12.20](https://github.com/jdx/mise/releases/tag/v2026.12.20) - 2026-12-26
+
+### 🐛 Bug Fixes
+
+- **(nix)** update jdix to 1.7.0 to install more packages by @jdx in [#17593](https://github.com/jdx/mise/pull/17593)
+- **(prune)** leave due versions to a mise that sees all processes by @jdx in [#17592](https://github.com/jdx/mise/pull/17592)
+
 ## [2026.12.19](https://github.com/jdx/mise/releases/tag/v2026.12.19) - 2026-12-26
 
 ### 🚀 Features
