@@ -2796,6 +2796,19 @@ pub async fn auto_configure_latest(
             .await
         {
             Ok(installed) => {
+                // Without this the generated `latest` link stays on the older version, and
+                // the next run resolves the `latest` written below to that one.
+                let installed_paths = installed.iter().map(|tv| tv.install_path()).collect_vec();
+                if !installed_paths.is_empty()
+                    && let Err(err) =
+                        crate::runtime_symlinks::rebuild_for_toolset(config, ts, &installed_paths)
+                            .await
+                {
+                    warn!(
+                        "installed {}@{} but could not rebuild runtime symlinks: {err:#}",
+                        ba.short, chosen.version
+                    );
+                }
                 if let Some(tv) = installed
                     .into_iter()
                     .find(|tv| tv.version == chosen.version || tv.version == resolved.version)

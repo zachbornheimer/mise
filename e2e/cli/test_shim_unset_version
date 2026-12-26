@@ -37,6 +37,11 @@ assert_contains "echo '$output'" "did not exist"
 assert_contains "echo '$output'" "creating it"
 assert_contains "cat '$fresh_config'" 'tiny = "latest"'
 
+# The next run reads that `latest` and gets the version just installed, not the older one.
+output="$(MISE_GLOBAL_CONFIG_FILE="$fresh_config" MISE_PREFER_OFFLINE=1 rtx-tiny 2>&1)"
+assert_contains "echo '$output'" "rtx-tiny: v3.1.0"
+assert_not_contains "echo '$output'" "mise WARN"
+
 # An existing global config keeps its contents when `latest` is added.
 existing_config="$PWD/existing.toml"
 printf '[settings]\nnot_found_auto_install = false\n' >"$existing_config"
