@@ -84,6 +84,7 @@ fn claim(
 /// inside it holds it as a directory and none holds something else there.
 fn present(
     repo: &HistoryRepo,
+    objects: &gix::Repository,
     tree: &str,
     roots: &Roots,
     entries: &[TrackedEntry],
@@ -91,7 +92,7 @@ fn present(
 ) -> Result<bool> {
     let is_directory = |candidate: &str| -> Result<Option<bool>> {
         Ok(repo
-            .object_at(tree, candidate)?
+            .object_at_in(objects, tree, candidate)?
             .map(|(mode, _)| mode == "040000"))
     };
     let Some(governing) = governing_key(roots, entries, path) else {
@@ -156,12 +157,14 @@ pub(super) fn plan(repo: &HistoryRepo, tracked: &TrackedSet, tree: &str) -> Resu
     // every directory some record names, when this machine's enrollment
     // covers it and the incoming tree holds it in a stream selected here
     let mut directories: std::collections::BTreeMap<PathBuf, String> = Default::default();
+    // opening the repository scans every pack index: once per plan, not per path
+    let objects = repo.gix()?;
     for portable in paths {
         if claim(&roots, tracked, &exclude, portable).is_none() {
             continue;
         }
         let path = roots.locate(portable).path().unwrap().to_path_buf();
-        if present(repo, tree, &roots, &tracked.entries, &path)? {
+        if present(repo, &objects, tree, &roots, &tracked.entries, &path)? {
             directories.entry(path).or_insert_with(|| portable.clone());
         }
     }

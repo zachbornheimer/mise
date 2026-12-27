@@ -1296,7 +1296,7 @@ fn walk_entry(
         let meta = match std::fs::symlink_metadata(candidate.path()) {
             Ok(meta) => meta,
             Err(err) => {
-                let io = err.io_error();
+                let io = Some(&err);
                 record_unreadable(
                     &mut walk.omitted,
                     &mut walk.permission_denied,
