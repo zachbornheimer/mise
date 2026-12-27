@@ -529,7 +529,7 @@ fn print_capture(report: &HistoryReport, next: &mut Vec<String>) -> Result<()> {
         }
         for throttled in &health.throttled {
             miseprintln!(
-                "  throttled: {} changes constantly; saved every {} ({} unsaved change(s), last saved {}). Not a failure: `mise dot exclude '{}'` if it is a log, cache, or database, or track it with --no-autosave and save explicitly.",
+                "  throttled: {} changes constantly; saved every {} ({} unsaved change(s), last saved {}). Not a failure: `mise dot exclude {}` if it is a log, cache, or database, or track it with --no-autosave and save explicitly.",
                 throttled.path,
                 humantime(std::time::Duration::from_secs(throttled.interval_secs)),
                 throttled.pending_changes,
@@ -538,7 +538,7 @@ fn print_capture(report: &HistoryReport, next: &mut Vec<String>) -> Result<()> {
                     .as_deref()
                     .map(local_time)
                     .unwrap_or_else(|| "never".into()),
-                throttled.path
+                shell_words::quote(&throttled.path)
             );
         }
     }
