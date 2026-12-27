@@ -1,5 +1,19 @@
 # Changelog
 
+## [2026.12.21](https://github.com/jdx/mise/releases/tag/v2026.12.21) - 2026-12-27
+
+### 🚀 Features
+
+- **(doctor)** let a project check be skipped with skip_if by @jdx in [#17642](https://github.com/jdx/mise/pull/17642)
+
+### 🐛 Bug Fixes
+
+- **(env)** load _.source scripts whose path contains $ or other shell characters by @jdx in [#17640](https://github.com/jdx/mise/pull/17640)
+- **(lock)** keep tools from include in safe mode by @jdx in [#17628](https://github.com/jdx/mise/pull/17628)
+- **(nix)** update jdix to 1.8.0 to install more packages by @jdx in [#17627](https://github.com/jdx/mise/pull/17627)
+- **(nix)** update jdix to 1.8.1 to make R packages work by @jdx in [#17636](https://github.com/jdx/mise/pull/17636)
+- **(skills)** recognize a replaced Claude link on Windows by its file ID by @jdx in [#17626](https://github.com/jdx/mise/pull/17626)
+
 ## [2026.12.20](https://github.com/jdx/mise/releases/tag/v2026.12.20) - 2026-12-27
 
 ### 🚀 Features
