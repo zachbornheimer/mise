@@ -2479,15 +2479,8 @@ mod tests {
         use super::super::sync::layout::Roots;
         use super::super::tracked::normalize;
         use crate::files::{FileMode, FilePolicy};
-        use mise_util::testing::EnvVarGuard;
 
-        // the throwaway key pair the encrypted-capture e2e test uses
-        const AGE_KEY: &str =
-            "AGE-SECRET-KEY-142E7VJ8GUWR94MXDCYQJ7ZTQZRXKQSP9PUJU8HUQJ206QN7QPV4SM5QRL8";
-        const RECIPIENT: &str = "age1fuvsfq02qr5ju0nhh3rulrwracymjljlr5j49kres24ltd3fjq0s9z9d8l";
-
-        let mut key = EnvVarGuard::new();
-        key.set("MISE_AGE_KEY", AGE_KEY);
+        let (_key, recipient) = encryption_identity();
         let state = tempfile::tempdir()?;
         let store = Store::open_in(state.path())?;
         let Some(repo) = store.repo() else {
@@ -2521,7 +2514,7 @@ mod tests {
         let tracked = TrackedSet {
             manifest: Manifest {
                 enrollment: vec![target_enrollment, unrelated_enrollment],
-                recipients: vec![RECIPIENT.into()],
+                recipients: vec![recipient],
                 ..Default::default()
             },
             entries: vec![target_entry, unrelated_entry],
@@ -2729,11 +2722,7 @@ mod tests {
         let home = tempfile::Builder::new()
             .prefix(".history-merge-index-")
             .tempdir_in(&Roots::current().home)?;
-        const AGE_KEY: &str =
-            "AGE-SECRET-KEY-142E7VJ8GUWR94MXDCYQJ7ZTQZRXKQSP9PUJU8HUQJ206QN7QPV4SM5QRL8";
-        const RECIPIENT: &str = "age1fuvsfq02qr5ju0nhh3rulrwracymjljlr5j49kres24ltd3fjq0s9z9d8l";
-        let mut key = mise_util::testing::EnvVarGuard::new();
-        key.set("MISE_AGE_KEY", AGE_KEY);
+        let (_key, recipient) = encryption_identity();
         let target = normalize(home.path()).join("config.yml");
         std::fs::write(&target, "one\n")?;
         let mut policy = FilePolicy::for_mode(FileMode::Track);
@@ -2751,7 +2740,7 @@ mod tests {
         let tracked = TrackedSet {
             manifest: super::super::manifest::Manifest {
                 enrollment: vec![enrollment],
-                recipients: vec![RECIPIENT.into()],
+                recipients: vec![recipient],
                 ..Default::default()
             },
             entries: vec![entry],
@@ -2818,9 +2807,18 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
+    fn encryption_identity() -> (mise_util::testing::EnvVarGuard, String) {
+        use age::secrecy::ExposeSecret;
+        let identity = age::x25519::Identity::generate();
+        let mut guard = mise_util::testing::EnvVarGuard::new();
+        guard.set("MISE_AGE_KEY", identity.to_string().expose_secret());
+        (guard, identity.to_public().to_string())
+    }
+
     /// Two encrypted save checkpoints and the index covering both.
     #[cfg(unix)]
-    fn two_checkpoint_fixture() -> Result<(
+    fn two_checkpoint_fixture(recipient: &str) -> Result<(
         tempfile::TempDir,
         tempfile::TempDir,
         Store,
@@ -2834,7 +2832,6 @@ mod tests {
         use super::super::tracked::normalize;
         use crate::files::{FileMode, FilePolicy};
 
-        const RECIPIENT: &str = "age1fuvsfq02qr5ju0nhh3rulrwracymjljlr5j49kres24ltd3fjq0s9z9d8l";
         let state = tempfile::tempdir()?;
         let store = Store::open_in(state.path())?;
         let home = tempfile::Builder::new()
@@ -2865,7 +2862,7 @@ mod tests {
         let tracked = TrackedSet {
             manifest: Manifest {
                 enrollment: vec![target_enrollment, unrelated_enrollment],
-                recipients: vec![RECIPIENT.into()],
+                recipients: vec![recipient.into()],
                 ..Default::default()
             },
             entries: vec![target_entry, unrelated_entry],
@@ -2899,11 +2896,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn scoped_rollback_fast_path_requires_current_metadata_context() -> Result<()> {
-        const AGE_KEY: &str =
-            "AGE-SECRET-KEY-142E7VJ8GUWR94MXDCYQJ7ZTQZRXKQSP9PUJU8HUQJ206QN7QPV4SM5QRL8";
-        let mut key = mise_util::testing::EnvVarGuard::new();
-        key.set("MISE_AGE_KEY", AGE_KEY);
-        let (state, _home, store, tracked, target, _unrelated, index) = two_checkpoint_fixture()?;
+        let (_key, recipient) = encryption_identity();
+        let (state, _home, store, tracked, target, _unrelated, index) = two_checkpoint_fixture(&recipient)?;
         let Some(repo) = store.repo() else {
             return Ok(());
         };
@@ -2953,11 +2947,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn scoped_rollback_fast_path_derives_missing_annotated_metadata() -> Result<()> {
-        const AGE_KEY: &str =
-            "AGE-SECRET-KEY-142E7VJ8GUWR94MXDCYQJ7ZTQZRXKQSP9PUJU8HUQJ206QN7QPV4SM5QRL8";
-        let mut key = mise_util::testing::EnvVarGuard::new();
-        key.set("MISE_AGE_KEY", AGE_KEY);
-        let (state, _home, store, tracked, target, _unrelated, index) = two_checkpoint_fixture()?;
+        let (_key, recipient) = encryption_identity();
+        let (state, _home, store, tracked, target, _unrelated, index) = two_checkpoint_fixture(&recipient)?;
         let Some(repo) = store.repo() else {
             return Ok(());
         };
