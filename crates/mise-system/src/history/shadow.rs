@@ -191,6 +191,11 @@ struct TransientObjects {
     /// Ciphertext object -> the path it was opened for, and what it opened to.
     /// The path is part of the key: the same blob under another path is not a hit.
     decrypted: BTreeMap<String, (String, (String, String))>,
+    /// Parsed manifests by the full object id they were read at. An id names
+    /// its content for good, so a hit never goes stale; a sync plan reads the
+    /// same head's manifest once per path, and each read would otherwise
+    /// reopen the repository.
+    manifests: BTreeMap<String, super::manifest::Manifest>,
 }
 
 impl std::fmt::Debug for TransientObjects {
@@ -2346,6 +2351,29 @@ impl HistoryRepo {
             .output_str(PlumbingCall::new(["hash-object", "-w", "--stdin"]).stdin(bytes))?
             .trim()
             .to_string())
+    }
+
+    /// The manifest already read at the full object id `tree`, if any.
+    pub(crate) fn cached_manifest(&self, tree: &str) -> Option<super::manifest::Manifest> {
+        self.transient
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .manifests
+            .get(tree)
+            .cloned()
+    }
+
+    /// Remembers the manifest read at `tree`. Only a full object id is kept:
+    /// a revision such as `HEAD` names different content over time.
+    pub(crate) fn remember_manifest(&self, tree: &str, manifest: &super::manifest::Manifest) {
+        if Self::object_id(tree).is_none() {
+            return;
+        }
+        self.transient
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .manifests
+            .insert(tree.to_string(), manifest.clone());
     }
 
     /// Compute the normal Git identity without writing an object. Read APIs
