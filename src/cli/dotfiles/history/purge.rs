@@ -72,7 +72,8 @@ impl HistoryPurge {
             .iter()
             .map(|path| Target::parse(&path.to_string_lossy()))
             .collect::<Result<Vec<_>>>()?;
-        let (store, tracked, _entries) = super::open().await?;
+        let store = crate::system::history::checkpoint::Store::open()?;
+        let tracked = crate::system::history::tracked::TrackedSet::effective().await?;
         let preview = tokio::task::block_in_place(|| {
             purge::purge(&store, &tracked, &targets, Options::default())
         })?;
