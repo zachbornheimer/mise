@@ -1,4 +1,5 @@
 #![allow(unknown_lints)]
+#![allow(recursion_depth_exceeding_limit)]
 #![deny(dead_code_pub_in_binary, unreachable_pub)]
 
 use crate::config::SettingsExt;

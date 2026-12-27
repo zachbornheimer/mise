@@ -60,88 +60,83 @@ impl HistoryDiff {
         {
             return Ok(());
         }
-        let (store, tracked, entries) = super::open().await?;
+        let store = crate::system::history::checkpoint::Store::open()?;
+        let tracked = crate::system::history::tracked::TrackedSet::effective().await?;
         let Some(repo) = store.repo() else {
             bail!("comparing checkpoints requires git");
         };
         let path = self.path.as_deref().map(display_arg);
         let mut capture = false;
-        let (from, to, label, sides) =
-            if self.operation {
-                if self.b.is_some() {
-                    bail!("--operation takes at most one checkpoint reference");
-                }
-                let outcome = match &self.a {
-                    Some(reference) => super::resolve(reference, &entries, None)?,
-                    None => entries
-                        .iter()
-                        .rev()
-                        .find(|entry| entry.checkpoint.operation.is_some())
-                        .cloned()
-                        .ok_or_else(|| eyre::eyre!("no recorded operation"))?,
-                };
-                let operation =
-                    outcome.checkpoint.operation.as_ref().ok_or_else(|| {
-                        eyre::eyre!("checkpoint {} is not an operation", outcome.id)
-                    })?;
-                capture = operation.kind == crate::system::history::store::OperationKind::Capture;
-                let before = operation
-                    .before
-                    .as_ref()
-                    .and_then(|uuid| entries.iter().find(|entry| &entry.checkpoint.uuid == uuid))
-                    .ok_or_else(|| {
-                        eyre::eyre!("operation's protective checkpoint is unavailable or pruned")
-                    })?;
-                (
-                    tree_of(before)?,
-                    tree_of(&outcome)?,
-                    format!(
-                        "operation {}: checkpoint {} -> {}",
-                        outcome.id, before.id, outcome.id
-                    ),
-                    (checkpoint_name(before.id), checkpoint_name(outcome.id)),
-                )
-            } else {
-                match (&self.a, &self.b) {
-                    (None, _) => {
-                        let latest = super::resolve("latest", &entries, path.as_deref())?;
-                        let tree = tree_of(&latest)?;
-                        let current = crate::system::history::replay::live_tree(repo, &tracked)?;
-                        (
-                            tree,
-                            current,
-                            format!("checkpoint {} -> working tree", latest.id),
-                            (checkpoint_name(latest.id), "the working tree".into()),
-                        )
-                    }
-                    (Some(a), None) => {
-                        let a = super::resolve(a, &entries, path.as_deref())?;
-                        let previous = entries.iter().rev().find(|entry| {
-                            entry.id < a.id && entry.checkpoint.tree.snapshot.is_some()
-                        });
-                        let (previous, name) = match previous {
-                            Some(previous) => (tree_of(previous)?, checkpoint_name(previous.id)),
-                            None => (repo.empty_object("tree")?, "an empty tree".into()),
-                        };
-                        (
-                            previous,
-                            tree_of(&a)?,
-                            format!("checkpoint {}", a.id),
-                            (name, checkpoint_name(a.id)),
-                        )
-                    }
-                    (Some(a), Some(b)) => {
-                        let a = super::resolve(a, &entries, path.as_deref())?;
-                        let b = super::resolve(b, &entries, path.as_deref())?;
-                        (
-                            tree_of(&a)?,
-                            tree_of(&b)?,
-                            format!("checkpoint {} -> {}", a.id, b.id),
-                            (checkpoint_name(a.id), checkpoint_name(b.id)),
-                        )
-                    }
-                }
+        let (from, to, label, sides) = if self.operation {
+            if self.b.is_some() {
+                bail!("--operation takes at most one checkpoint reference");
+            }
+            let outcome = match &self.a {
+                Some(reference) => super::resolve_in(store.state_dir(), reference, None)?,
+                None => super::latest_operation_in(store.state_dir())?
+                    .ok_or_else(|| eyre::eyre!("no recorded operation"))?,
             };
+            let operation = outcome
+                .checkpoint
+                .operation
+                .as_ref()
+                .ok_or_else(|| eyre::eyre!("checkpoint {} is not an operation", outcome.id))?;
+            capture = operation.kind == crate::system::history::store::OperationKind::Capture;
+            let before = match operation.before.as_ref() {
+                Some(uuid) => super::entry_by_uuid_in(store.state_dir(), uuid)?,
+                None => None,
+            }
+            .ok_or_else(|| {
+                eyre::eyre!("operation's protective checkpoint is unavailable or pruned")
+            })?;
+            (
+                tree_of(&before)?,
+                tree_of(&outcome)?,
+                format!(
+                    "operation {}: checkpoint {} -> {}",
+                    outcome.id, before.id, outcome.id
+                ),
+                (checkpoint_name(before.id), checkpoint_name(outcome.id)),
+            )
+        } else {
+            match (&self.a, &self.b) {
+                (None, _) => {
+                    let latest = super::resolve_in(store.state_dir(), "latest", path.as_deref())?;
+                    let tree = tree_of(&latest)?;
+                    let current = crate::system::history::replay::live_tree(repo, &tracked)?;
+                    (
+                        tree,
+                        current,
+                        format!("checkpoint {} -> working tree", latest.id),
+                        (checkpoint_name(latest.id), "the working tree".into()),
+                    )
+                }
+                (Some(a), None) => {
+                    let a = super::resolve_in(store.state_dir(), a, path.as_deref())?;
+                    let previous = super::latest_snapshot_before_in(store.state_dir(), a.id)?;
+                    let (previous, name) = match &previous {
+                        Some(previous) => (tree_of(previous)?, checkpoint_name(previous.id)),
+                        None => (repo.empty_object("tree")?, "an empty tree".into()),
+                    };
+                    (
+                        previous,
+                        tree_of(&a)?,
+                        format!("checkpoint {}", a.id),
+                        (name, checkpoint_name(a.id)),
+                    )
+                }
+                (Some(a), Some(b)) => {
+                    let a = super::resolve_in(store.state_dir(), a, path.as_deref())?;
+                    let b = super::resolve_in(store.state_dir(), b, path.as_deref())?;
+                    (
+                        tree_of(&a)?,
+                        tree_of(&b)?,
+                        format!("checkpoint {} -> {}", a.id, b.id),
+                        (checkpoint_name(a.id), checkpoint_name(b.id)),
+                    )
+                }
+            }
+        };
         let paths = path
             .as_deref()
             .map(|path| -> Result<_> {

@@ -53,36 +53,47 @@ impl HistoryLs {
         {
             return Ok(());
         }
-        let (store, _tracked, mut entries) = super::open().await?;
-        if self.pending {
+        let store = crate::system::history::checkpoint::Store::open()?;
+        let trigger = match &self.trigger {
+            Some(trigger) => Some(
+                Trigger::parse(trigger)
+                    .ok_or_else(|| eyre::eyre!("unknown trigger {trigger:?}"))?,
+            ),
+            None => None,
+        };
+        let label = self.label.as_deref();
+        let path = self.path.as_deref().map(display_arg);
+        let matches = |entry: &crate::system::history::store::Entry| {
+            let checkpoint = &entry.checkpoint;
+            label.is_none_or(|label| checkpoint.labels.iter().any(|item| item.as_str() == label))
+                && path
+                    .as_ref()
+                    .is_none_or(|path| checkpoint.changes.touches(path))
+                && trigger
+                    .as_ref()
+                    .is_none_or(|trigger| &checkpoint.trigger == trigger)
+        };
+        let entries = if self.pending {
             // an operation still running, or one that crashed: its record
             // is in the index only once it is closed
-            entries = crate::system::history::store::peek_pending_in(store.state_dir())?
-                .into_iter()
-                .map(|(_, pending)| crate::system::history::store::Entry {
-                    id: pending.id,
-                    commit: String::new(),
-                    checkpoint: pending.checkpoint,
-                })
-                .collect();
-        }
-        entries.reverse();
-        if let Some(label) = &self.label {
-            entries.retain(|entry| entry.checkpoint.labels.contains(label));
-        }
-        if let Some(path) = &self.path {
-            let path = display_arg(path);
-            entries.retain(|entry| entry.checkpoint.changes.touches(&path));
-        }
-        if let Some(trigger) = &self.trigger {
-            let Some(trigger) = Trigger::parse(trigger) else {
-                eyre::bail!("unknown trigger {trigger:?}");
-            };
-            entries.retain(|entry| entry.checkpoint.trigger == trigger);
-        }
-        if self.limit > 0 {
-            entries.truncate(self.limit);
-        }
+            let mut entries: Vec<_> =
+                crate::system::history::store::peek_pending_in(store.state_dir())?
+                    .into_iter()
+                    .map(|(_, pending)| crate::system::history::store::Entry {
+                        id: pending.id,
+                        commit: String::new(),
+                        checkpoint: pending.checkpoint,
+                    })
+                    .collect();
+            entries.reverse();
+            entries.retain(|entry| matches(entry));
+            if self.limit > 0 {
+                entries.truncate(self.limit);
+            }
+            entries
+        } else {
+            super::list_newest_in(store.state_dir(), self.limit, matches)?
+        };
         if self.json {
             miseprintln!("{}", serde_json::to_string_pretty(&entries)?);
             return Ok(());

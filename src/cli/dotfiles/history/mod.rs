@@ -3,7 +3,10 @@
 
 use eyre::Result;
 
-pub(crate) use crate::system::history::{open, resolve, short};
+pub(crate) use crate::system::history::{
+    entry_by_uuid_in, latest_operation_in, latest_snapshot_before_in, list_newest_in, open,
+    resolve_in, short,
+};
 
 mod describe;
 mod diff;

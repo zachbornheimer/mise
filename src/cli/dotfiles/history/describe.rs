@@ -21,8 +21,8 @@ pub(crate) struct HistoryDescribe {
 
 impl HistoryDescribe {
     pub(crate) async fn run(self) -> Result<()> {
-        let (store, _tracked, entries) = super::open().await?;
-        let entry = super::resolve(&self.reference, &entries, None)?;
+        let store = crate::system::history::checkpoint::Store::open()?;
+        let entry = super::resolve_in(store.state_dir(), &self.reference, None)?;
         let annotation = Annotation {
             description: Some(self.text.trim().to_string()),
             description_source: Some(DescriptionSource::User),
