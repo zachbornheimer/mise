@@ -81,6 +81,7 @@ fn manifest_tree(
             variants: vec![],
             exclude: None,
             include: None,
+            merge: None,
         }],
         recipients: vec![key.to_public().to_string()],
         ..Default::default()
@@ -256,6 +257,7 @@ fn listed(
         },
         &BTreeMap::from([(path.to_string(), record(base))]),
         &BTreeSet::new(),
+        &Manifest::default(),
     )
     .unwrap();
     plans
@@ -460,6 +462,7 @@ fn listing_reports_no_conflict_when_normalization_settles_the_path() {
         },
         &BTreeMap::from([(path.to_string(), record(&base))]),
         &BTreeSet::new(),
+        &Manifest::default(),
     )
     .unwrap();
     let plan = plans.iter().find(|plan| plan.branch_path == path).unwrap();
@@ -710,6 +713,7 @@ fn status_rows_follow_the_conflicts_reconcile_recorded() {
         },
         &BTreeMap::from([(path.to_string(), record(&base))]),
         &BTreeSet::new(),
+        &Manifest::default(),
     )
     .unwrap();
     let conflicts: Vec<_> = plans
