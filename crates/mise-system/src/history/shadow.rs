@@ -167,9 +167,22 @@ pub struct HistoryRepo {
 #[derive(Default)]
 struct TransientObjects {
     blobs: BTreeMap<String, Vec<u8>>,
-    /// Ciphertext object -> the path it was opened for, and what it opened to.
+    /// Ciphertext object -> what it opened to, and the path it was opened for.
     /// The path is part of the key: the same blob under another path is not a hit.
-    decrypted: BTreeMap<String, (String, (String, String))>,
+    decrypted: BTreeMap<String, CachedDecryption>,
+}
+
+/// What opening one ciphertext object produced in this process. Recorded
+/// only after the envelope was read, bound to its path, and decrypted, so a
+/// hit is the same bytes: the object id is the hash of the ciphertext.
+#[derive(Clone)]
+pub(crate) struct CachedDecryption {
+    path: String,
+    /// The recipient scheme the envelope names, when the opener read it. A
+    /// record Git merged as text names none, so it never answers a question
+    /// about a scheme.
+    pub scheme: Option<String>,
+    pub object: (String, String),
 }
 
 impl std::fmt::Debug for TransientObjects {
@@ -2056,26 +2069,44 @@ impl HistoryRepo {
             .cloned()
     }
 
-    pub(crate) fn decrypted_object(&self, ciphertext: &str) -> Option<(String, (String, String))> {
+    /// The decryption of `ciphertext` opened for `path` in this process. The
+    /// same blob under another path is not a hit: an envelope is bound to
+    /// one path.
+    pub(crate) fn decrypted_object(
+        &self,
+        ciphertext: &str,
+        path: &str,
+    ) -> Option<CachedDecryption> {
         self.transient
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .decrypted
             .get(ciphertext)
+            .filter(|cached| cached.path == path)
             .cloned()
     }
 
+    /// Records that opening `ciphertext` for `path` gave `object`. Call it
+    /// only after the envelope was read and decrypted, or made here.
     pub(crate) fn remember_decrypted(
         &self,
         ciphertext: &str,
         path: &str,
+        scheme: Option<&str>,
         object: (String, String),
     ) {
         self.transient
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .decrypted
-            .insert(ciphertext.into(), (path.into(), object));
+            .insert(
+                ciphertext.into(),
+                CachedDecryption {
+                    path: path.into(),
+                    scheme: scheme.map(str::to_string),
+                    object,
+                },
+            );
     }
 
     /// The hash kind of this repository, learned once. Computing a blob id

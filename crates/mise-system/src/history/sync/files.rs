@@ -985,6 +985,11 @@ pub fn decrypt(
     object: &Object,
     interactive: bool,
 ) -> Result<Object> {
+    // a cached decryption answers before the repository is opened: opening
+    // it scans every pack index
+    if let Some(cached) = repo.decrypted_object(&object.1, path) {
+        return Ok(cached.object);
+    }
     decrypt_in(repo, &repo.gix()?, path, object, interactive)
 }
 
@@ -997,13 +1002,12 @@ pub(crate) fn decrypt_in(
     object: &Object,
     interactive: bool,
 ) -> Result<Object> {
-    // An envelope is bound to one path: a cached decryption of the same blob
-    // must not stand in for another path, so a hit is answered only for the
-    // path it was opened for. Another path still reads the envelope.
-    if let Some((opened_for, decrypted)) = repo.decrypted_object(&object.1)
-        && opened_for == path
-    {
-        return Ok(decrypted);
+    // The object id is the hash of the ciphertext, so a decryption recorded
+    // for this id and this path is this envelope opened again: answer it
+    // before the envelope is read. Another path still reads the envelope,
+    // which is bound to one path.
+    if let Some(cached) = repo.decrypted_object(&object.1, path) {
+        return Ok(cached.object);
     }
     let envelope = envelope_in(repo, objects, object, agecrypt::MAX_ENCRYPTED_BYTES)?;
     if control_file(path) {
@@ -1019,7 +1023,7 @@ pub(crate) fn decrypt_in(
             Repair::Same {
                 object: decrypted, ..
             } => {
-                repo.remember_decrypted(&object.1, path, decrypted.clone());
+                repo.remember_decrypted(&object.1, path, None, decrypted.clone());
                 Ok(decrypted)
             }
             Repair::Conflict { sides } => bail!(
@@ -1039,7 +1043,7 @@ pub(crate) fn decrypt_in(
         };
     };
     let decrypted = open(repo, path, &outer, interactive)?;
-    repo.remember_decrypted(&object.1, path, decrypted.clone());
+    repo.remember_decrypted(&object.1, path, Some(&outer.scheme), decrypted.clone());
     Ok(decrypted)
 }
 
@@ -1056,6 +1060,17 @@ pub(crate) fn holds(
     content: &[u8],
     scheme: &str,
 ) -> bool {
+    // This process already opened this envelope for this path, and it names
+    // this scheme: its content is known without reading the blob again. A
+    // record Git merged as text names no scheme, so it never answers here.
+    if let Some(cached) = repo.decrypted_object(&object.1, path)
+        && cached.scheme.as_deref() == Some(scheme)
+    {
+        return cached.object.0 == mode
+            && repo
+                .transient_blob_id(content)
+                .is_ok_and(|oid| oid == cached.object.1);
+    }
     // a record Git merged as text is rewritten by this save, not kept: its
     // sides hold the same content, and one clean envelope replaces it
     if repo
@@ -1089,7 +1104,7 @@ fn encrypt(
     let content = repo.cat_object_bounded(&object.1, agecrypt::MAX_PLAINTEXT_BYTES)?;
     let encoded = encode(path, &object.0, &content, scheme, recipients)?;
     let encrypted = ("100644".into(), repo.hash_blob(&encoded)?);
-    repo.remember_decrypted(&encrypted.1, path, object.clone());
+    repo.remember_decrypted(&encrypted.1, path, Some(scheme), object.clone());
     Ok(encrypted)
 }
 
@@ -1732,6 +1747,72 @@ mod tests {
             Repair::Same { envelope, .. } => assert!(parse_envelope(&envelope).is_some()),
             other => panic!("expected one side, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_decryption_cache_hit_reads_no_envelope_and_binds_the_path() {
+        use crate::history::shadow::{gix_opens, reset_gix_opens};
+        use age::secrecy::ExposeSecret;
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = HistoryRepo::open_or_init_in(tmp.path()).unwrap().unwrap();
+        let key = age::x25519::Identity::generate();
+        let mut environment = mise_util::testing::EnvVarGuard::new();
+        environment.set("MISE_AGE_KEY", key.to_string().expose_secret());
+        let recipients: Vec<Box<dyn age::Recipient + Send>> = vec![Box::new(key.to_public())];
+        let path = "tracked/home/secret"; // portable-home-ok
+        let sealed = (
+            "100644".to_string(),
+            repo.hash_blob(
+                &encode(path, "100644", b"private contents", "scheme", &recipients).unwrap(),
+            )
+            .unwrap(),
+        );
+        let expected = (
+            "100644".to_string(),
+            repo.transient_blob_id(b"private contents").unwrap(),
+        );
+        // the first open reads the envelope and decrypts it
+        assert_eq!(decrypt(&repo, path, &sealed, false).unwrap(), expected);
+
+        // an equal open is answered from this process: no repository is opened
+        // and no envelope is read, and a save asking whether it already holds
+        // the same content under the same scheme gets its answer the same way
+        reset_gix_opens();
+        assert_eq!(decrypt(&repo, path, &sealed, false).unwrap(), expected);
+        assert!(holds(
+            &repo,
+            path,
+            &sealed,
+            "100644",
+            b"private contents",
+            "scheme"
+        ));
+        assert_eq!(gix_opens(), 0, "a cache hit must not open the repository");
+
+        // a hit still compares: other content, another mode, or another
+        // scheme is not held
+        assert!(!holds(&repo, path, &sealed, "100644", b"edited", "scheme"));
+        assert!(!holds(
+            &repo,
+            path,
+            &sealed,
+            "100755",
+            b"private contents",
+            "scheme"
+        ));
+        assert!(!holds(
+            &repo,
+            path,
+            &sealed,
+            "100644",
+            b"private contents",
+            "another scheme"
+        ));
+
+        // the envelope is bound to its path: a hit is never answered for
+        // another path, which still reads the envelope and refuses it
+        let other = "tracked/home/other"; // portable-home-ok
+        assert!(decrypt(&repo, other, &sealed, false).is_err());
     }
 
     #[test]
