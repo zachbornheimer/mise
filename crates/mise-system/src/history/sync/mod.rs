@@ -21,6 +21,7 @@ mod merge_by_key;
 pub mod network;
 #[cfg(test)]
 mod normalized_equal;
+mod repair_tiers;
 pub mod onboard;
 pub mod origin;
 mod preflight;

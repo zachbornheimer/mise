@@ -518,7 +518,16 @@ fn parse_envelope(bytes: &[u8]) -> Option<Envelope> {
 
 /// Both sides of the outermost markers, with any markers inside a side kept as
 /// that side's text.
-fn conflict_sides(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+/// One side of a record Git merged as text, and the base section when the
+/// record has one. The base is the `|||||||` section, not a side to adopt.
+struct MarkerSides {
+    ours: Vec<u8>,
+    theirs: Vec<u8>,
+    base: Option<Vec<u8>>,
+}
+
+/// The two sides of a record, and its base section when the merge wrote one.
+fn conflict_sides(bytes: &[u8]) -> Option<MarkerSides> {
     #[derive(Clone, Copy)]
     enum Side {
         Common,
@@ -528,6 +537,8 @@ fn conflict_sides(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     }
     let mut ours = Vec::new();
     let mut theirs = Vec::new();
+    let mut base = Vec::new();
+    let mut saw_base = false;
     let mut side = Side::Common;
     let mut depth = 0usize;
     let mut seen = false;
@@ -537,14 +548,17 @@ fn conflict_sides(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
             Some(end) => (&rest[..=end], &rest[end + 1..]),
             None => (rest, &rest[rest.len()..]),
         };
-        let emit = |ours: &mut Vec<u8>, theirs: &mut Vec<u8>, side: Side| match side {
-            Side::Common => {
-                ours.extend_from_slice(line);
-                theirs.extend_from_slice(line);
+        let emit = |ours: &mut Vec<u8>, theirs: &mut Vec<u8>, base: &mut Vec<u8>, side: Side| {
+            match side {
+                Side::Common => {
+                    ours.extend_from_slice(line);
+                    theirs.extend_from_slice(line);
+                    base.extend_from_slice(line);
+                }
+                Side::Ours => ours.extend_from_slice(line),
+                Side::Theirs => theirs.extend_from_slice(line),
+                Side::Base => base.extend_from_slice(line),
             }
-            Side::Ours => ours.extend_from_slice(line),
-            Side::Theirs => theirs.extend_from_slice(line),
-            Side::Base => {}
         };
         if line.starts_with(OURS) {
             depth += 1;
@@ -552,9 +566,10 @@ fn conflict_sides(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
                 seen = true;
                 side = Side::Ours;
             } else {
-                emit(&mut ours, &mut theirs, side);
+                emit(&mut ours, &mut theirs, &mut base, side);
             }
         } else if line.starts_with(BASE) && depth == 1 {
+            saw_base = true;
             side = Side::Base;
         } else if line.strip_suffix(b"\n").unwrap_or(line) == SEP && depth == 1 {
             side = Side::Theirs;
@@ -562,39 +577,46 @@ fn conflict_sides(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
             if depth == 1 {
                 side = Side::Common;
             } else {
-                emit(&mut ours, &mut theirs, side);
+                emit(&mut ours, &mut theirs, &mut base, side);
             }
             depth = depth.saturating_sub(1);
         } else {
-            emit(&mut ours, &mut theirs, side);
+            emit(&mut ours, &mut theirs, &mut base, side);
         }
         rest = next;
     }
-    (seen && depth == 0).then_some((ours, theirs))
+    seen.then_some(depth == 0).and_then(|closed| {
+        closed.then_some(MarkerSides {
+            ours,
+            theirs,
+            base: saw_base.then_some(base),
+        })
+    })
 }
 
 /// Every complete envelope a record holds, one per side, however many merges
-/// nested markers in it.
+/// nested markers in it. A base section is a side to compare against, not a
+/// side to adopt, so it is not returned here.
 fn record_envelopes(bytes: &[u8]) -> Vec<Vec<u8>> {
     let mut found = vec![];
-    let mut pending = vec![bytes.to_vec()];
-    while let Some(candidate) = pending.pop() {
+    // A queue, not a stack: the first side in the record is the local side,
+    // and a normalized repair keeps that side's envelope.
+    let mut pending = std::collections::VecDeque::from([bytes.to_vec()]);
+    while let Some(candidate) = pending.pop_front() {
         if parse_envelope(&candidate).is_some() {
             found.push(candidate);
             continue;
         }
         match conflict_sides(&candidate) {
-            Some((ours, theirs)) => {
-                pending.push(theirs);
-                pending.push(ours);
+            Some(MarkerSides { ours, theirs, .. }) => {
+                pending.push_back(ours);
+                pending.push_back(theirs);
             }
             None => found.push(candidate),
         }
     }
     found
 }
-
-/// What a damaged record holds: two envelopes Git merged as text.
 #[derive(Debug)]
 pub(crate) enum Repair {
     /// Every side decrypts to the same content: one side's envelope is the record.
@@ -605,8 +627,42 @@ pub(crate) enum Repair {
     Intact,
 }
 
-/// Decrypt both embedded envelopes. Equal content takes one side; different
-/// content is a real conflict, not a record to adopt.
+/// What a repair needs to store a merged record as a new envelope: the
+/// recipients the tree's manifest names (the same ones a live conflict
+/// seals to), the scheme they hash to, and the path's version at the merge
+/// base, for a record that carries no base section of its own. Without one a
+/// record is still read and compared, but never rewritten.
+pub(crate) struct RepairContext {
+    recipients: Vec<Box<dyn age::Recipient + Send>>,
+    scheme: String,
+    merge_base: Option<Object>,
+}
+
+impl RepairContext {
+    /// The context for a record found in a merge whose local side is `tree`.
+    pub(crate) fn of_tree(
+        repo: &HistoryRepo,
+        tree: &str,
+        path: &str,
+        merge_base: Option<Object>,
+    ) -> Result<Self> {
+        let manifest = crate::history::manifest::Manifest::read(repo, tree)?
+            .ok_or_else(|| eyre::eyre!("{path} has no encryption recipients"))?;
+        let (strings, scheme) = scheme(&manifest.recipients);
+        Ok(Self {
+            recipients: parse_recipients(&strings, false)?,
+            scheme,
+            merge_base,
+        })
+    }
+}
+
+/// Decrypt both embedded envelopes and settle them by the same tiers a
+/// live conflict uses. Equal bytes, or bytes equal after normalization,
+/// keep the local side's envelope. A base section with non-overlapping
+/// edits becomes one new envelope. Different content with no such base is
+/// a conflict of this path. A record that is not two complete envelopes
+/// names the path and is not guessed.
 pub(crate) fn repair(
     repo: &HistoryRepo,
     path: &str,
@@ -631,16 +687,104 @@ pub(crate) fn repair(
         }
         found.push((candidate, open(repo, path, &outer, interactive)?));
     }
-    if found.is_empty() {
+    if found.len() < 2 {
         bail!("{path} holds merge markers but no complete encrypted file");
     }
-    if found.iter().all(|(_, object)| *object == found[0].1) {
-        let (envelope, object) = found.swap_remove(0);
-        return Ok(Repair::Same { envelope, object });
+    let (local_envelope, local) = found[0].clone();
+    if found.iter().all(|(_, side)| *side == local) {
+        return Ok(Repair::Same {
+            envelope: local_envelope,
+            object: local,
+        });
+    }
+    if normalized_equal(repo, path, &local, &found[1].1, interactive)? {
+        return Ok(Repair::Same {
+            envelope: local_envelope,
+            object: local,
+        });
+    }
+    if let Some(merged) = merged_from_record(repo, path, &bytes, &local, &found[1].1, interactive)?
+    {
+        return Ok(Repair::Same {
+            envelope: merged.0,
+            object: merged.1,
+        });
     }
     Ok(Repair::Conflict {
-        sides: found.into_iter().map(|(_, object)| object).collect(),
+        sides: found.into_iter().map(|(_, side)| side).collect(),
     })
+}
+
+/// A new envelope when the record's base section and its two sides merge
+/// cleanly, by key for a structured file and by line otherwise. `None` when
+/// the record has no base section or the edits overlap. The record itself
+/// is not rewritten.
+fn merged_from_record(
+    repo: &HistoryRepo,
+    path: &str,
+    bytes: &[u8],
+    local: &Object,
+    remote: &Object,
+    interactive: bool,
+) -> Result<Option<(Vec<u8>, Object)>> {
+    let Some(MarkerSides {
+        base: Some(base), ..
+    }) = conflict_sides(bytes)
+    else {
+        return Ok(None);
+    };
+    let Some(outer) = parse_envelope(&base) else {
+        return Ok(None);
+    };
+    if outer.path != path {
+        return Ok(None);
+    }
+    let base = open(repo, path, &outer, interactive)?;
+    let (mode, text) = match merge_by_key(repo, path, &base, local, remote, interactive)? {
+        KeyMerge::KeepLocal => {
+            return Ok(Some((record_envelopes(bytes).swap_remove(0), local.clone())));
+        }
+        KeyMerge::Merged { mode, text } => (mode, text),
+        KeyMerge::Clash => return Ok(None),
+        KeyMerge::Inapplicable => {
+            let (base_mode, base_bytes) = body(repo, path, &base, interactive)?;
+            let (local_mode, local_bytes) = body(repo, path, local, interactive)?;
+            let (remote_mode, remote_bytes) = body(repo, path, remote, interactive)?;
+            if base_mode != local_mode
+                || local_mode != remote_mode
+                || !utf8_text(&base_bytes)
+                || !utf8_text(&local_bytes)
+                || !utf8_text(&remote_bytes)
+            {
+                return Ok(None);
+            }
+            let Some(text) = repo.merge3(&base_bytes, &local_bytes, &remote_bytes)? else {
+                return Ok(None);
+            };
+            (local_mode, text)
+        }
+    };
+    let recipients = repair_recipients()?;
+    let envelope = encode(path, &mode, &text, outer.scheme.as_str(), &recipients)?;
+    Ok(Some((
+        envelope,
+        (mode, repo.transient_blob_id(&text)?),
+    )))
+}
+
+/// The recipient this process can encrypt to. A repair never writes the
+/// decrypted text, so a missing identity is a per-path error, not a guess.
+fn repair_recipients() -> Result<Vec<Box<dyn age::Recipient + Send>>> {
+    let key = std::env::var("MISE_AGE_KEY").ok().filter(|key| !key.is_empty());
+    let Some(key) = key else {
+        bail!("no age identity is available to repair a saved record");
+    };
+    let identity = key
+        .parse::<age::x25519::Identity>()
+        .map_err(|_| eyre::eyre!("the age identity is not a recipient"))?;
+    let recipient = agecrypt::parse_recipient_mode(&identity.to_public().to_string(), false)?
+        .ok_or_else(|| eyre::eyre!("the age identity is not a recipient"))?;
+    Ok(vec![recipient])
 }
 
 /// Whether two saved sides are the same file once line endings and trailing

@@ -1913,6 +1913,7 @@ pub(super) fn settle_conflicts(
 ) -> Result<(String, Vec<String>)> {
     let mut overlays = vec![];
     let mut settled = std::collections::BTreeSet::new();
+    let mut damaged = std::collections::BTreeSet::new();
     for path in &conflicts {
         if path == crate::history::manifest::PATH {
             continue;
@@ -1923,18 +1924,12 @@ pub(super) fn settle_conflicts(
         let Some(merged_object) = repo.object_at(merged, path)? else {
             continue;
         };
-        // A record Git merged as text is repaired here: when its two sides
-        // hold the same content, one clean envelope replaces it.
-        let repaired = match super::files::repair(repo, path, &merged_object, false)? {
-            super::files::Repair::Same { envelope, .. } => {
-                Some(("100644".to_string(), repo.store_blob(&envelope)?))
-            }
-            _ => match super::files::repair(repo, path, &saved, false)? {
-                super::files::Repair::Same { envelope, .. } => {
-                    Some(("100644".to_string(), repo.store_blob(&envelope)?))
-                }
-                _ => None,
-            },
+        // A record Git merged as text is repaired here. A settled record is
+        // one clean envelope. One that cannot be settled stays this path's
+        // conflict: it never blocks another path and never publishes markers.
+        let repaired = match repaired_envelope(repo, path, &merged_object)? {
+            Some(object) => Some(object),
+            None => repaired_envelope(repo, path, &saved)?,
         };
         if let Some(object) = repaired {
             settled.insert(path.clone());
@@ -1942,6 +1937,13 @@ pub(super) fn settle_conflicts(
                 path: path.clone(),
                 object: Some(object),
             });
+            continue;
+        }
+        // An unsettled marker record is this path's conflict. The later
+        // tiers compare saved sides, and a marker record is not one: leaving
+        // it here would list another path instead.
+        if marker_record(repo, &merged_object)? || marker_record(repo, &saved)? {
+            damaged.insert(path.clone());
             continue;
         }
         // Compare the two saved sides, not the blob Git kept. With -merge
@@ -2042,12 +2044,46 @@ pub(super) fn settle_conflicts(
     }
     let remaining = conflicts
         .into_iter()
-        .filter(|path| !settled.contains(path))
+        .filter(|path| damaged.contains(path) || !settled.contains(path))
         .collect();
     if overlays.is_empty() {
         return Ok((merged.to_string(), remaining));
     }
     Ok((repo.compose(merged, &overlays)?, remaining))
+}
+
+/// One clean envelope when a marker record settles, or `None` when it is
+/// not a marker record. A record that cannot be read is this path's
+/// problem: the error is kept with the path and the other paths continue.
+fn repaired_envelope(
+    repo: &crate::history::shadow::HistoryRepo,
+    path: &str,
+    object: &crate::history::sync::reconcile::Object,
+) -> Result<Option<(String, String)>> {
+    if !marker_record(repo, object)? {
+        return Ok(None);
+    }
+    match super::files::repair(repo, path, object, false) {
+        Ok(super::files::Repair::Same { envelope, .. }) => {
+            Ok(Some(("100644".to_string(), repo.store_blob(&envelope)?)))
+        }
+        Ok(_) => Ok(None),
+        Err(err) => {
+            debug!("history: {path} in a saved record could not be repaired: {err:#}");
+            Ok(None)
+        }
+    }
+}
+
+fn marker_record(
+    repo: &crate::history::shadow::HistoryRepo,
+    object: &crate::history::sync::reconcile::Object,
+) -> Result<bool> {
+    Ok(repo.blob_starts_with(object.1.as_str(), super::files::MAGIC)?
+        && super::files::is_marker_record(&repo.cat_object_bounded(
+            object.1.as_str(),
+            mise_util::agecrypt::MAX_ENCRYPTED_BYTES,
+        )?))
 }
 
 /// A bootstrap finished: the declarations that arrived through sync are
