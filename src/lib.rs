@@ -4,6 +4,9 @@
 
 #![allow(unknown_lints)]
 #![deny(unreachable_pub)]
+// The nested async closures in `toolset::outdated` exceed the default limit when
+// rustc proves them `Send`; nightly now warns, and `build.warnings` denies it.
+#![recursion_limit = "256"]
 
 use crate::config::SettingsExt;
 

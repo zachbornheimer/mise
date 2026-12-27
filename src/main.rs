@@ -1,5 +1,8 @@
 #![allow(unknown_lints)]
 #![deny(dead_code_pub_in_binary, unreachable_pub)]
+// The nested async blocks in `cli::run` exceed the default limit when rustc
+// proves them `Send`; nightly now warns, and `build.warnings` denies it.
+#![recursion_limit = "256"]
 
 use crate::config::SettingsExt;
 use std::{
