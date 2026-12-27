@@ -165,6 +165,18 @@ run = [
   "cargo test --doc --workspace --exclude mise --ignore-rust-version",
 ]
 
+# Both name the packages together so Cargo unifies their features the way the
+# workspace build does; mise-system alone lacks the lua features.
+["test:dotfiles-envelope"]
+description = "prove the publish audit's persisted envelope verdicts are authenticated"
+run = "cargo test --all-features -p mise-system -p mise --lib -- history::sync::files::"
+env = { CARGO_TERM_COLOR = "always", "RUST_TEST_THREADS" = "1" }
+
+["test:dotfiles-history"]
+description = "run the dotfiles history unit tests"
+run = "cargo test --all-features -p mise-system -p mise --lib -- history::"
+env = { CARGO_TERM_COLOR = "always", "RUST_TEST_THREADS" = "1" }
+
 ["test:shuffle"]
 description = 'Run tests with shuffling enabled'
 run = 'cargo +nightly test --all-features -- -Z unstable-options --shuffle'
