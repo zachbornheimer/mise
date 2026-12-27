@@ -23,6 +23,95 @@ struct VerifiedAncestry {
 static AUDITS: LazyLock<Mutex<BTreeMap<PathBuf, VerifiedAncestry>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
+/// What the publish audit decided about one blob for one path. The object id
+/// hashes the blob's bytes, so the verdict for a (blob, path, mode) never goes
+/// stale. It holds no blob bytes, plaintext, or ciphertext.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct EnvelopeVerdict {
+    path: String,
+    mode: String,
+    accepted: bool,
+}
+
+type Verdicts = BTreeMap<String, EnvelopeVerdict>;
+
+/// The blob-size memo's cap: a file with more entries is not one this code wrote.
+const MAX_VERDICTS: usize = 1_048_576;
+const VERDICT_FILE: &str = "index/envelope-verdicts.json";
+
+// Verdicts per repository, so a second audit in this process reads neither
+// the file nor the blobs. Bounded like AUDITS.
+static VERDICTS: LazyLock<Mutex<BTreeMap<PathBuf, Verdicts>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+#[cfg(test)]
+thread_local! {
+    static BLOB_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Where this repository's verdicts persist; none when the repository has no
+/// parent store directory.
+fn verdict_file(repo: &HistoryRepo) -> Option<PathBuf> {
+    Some(repo.dir().parent()?.join(VERDICT_FILE))
+}
+
+/// The verdicts this process or an earlier one recorded. A missing,
+/// unreadable, oversized, or corrupt file is no verdicts; an entry that does
+/// not parse is dropped.
+fn load_verdicts(repo: &HistoryRepo) -> Verdicts {
+    if let Some(known) = VERDICTS
+        .lock()
+        .ok()
+        .and_then(|cache| cache.get(repo.dir()).cloned())
+    {
+        return known;
+    }
+    let read = || -> Option<Verdicts> {
+        let bytes = std::fs::read(verdict_file(repo)?).ok()?;
+        let raw: BTreeMap<String, serde_json::Value> = serde_json::from_slice(&bytes).ok()?;
+        if raw.len() > MAX_VERDICTS {
+            return None;
+        }
+        Some(
+            raw.into_iter()
+                .filter_map(|(oid, value)| Some((oid, serde_json::from_value(value).ok()?)))
+                .collect(),
+        )
+    };
+    let known = read().unwrap_or_default();
+    remember_verdicts(repo, &known);
+    known
+}
+
+fn remember_verdicts(repo: &HistoryRepo, known: &Verdicts) {
+    if let Ok(mut cache) = VERDICTS.lock() {
+        if cache.len() >= 64 && !cache.contains_key(repo.dir()) {
+            cache.pop_first();
+        }
+        cache.insert(repo.dir().to_path_buf(), known.clone());
+    }
+}
+
+/// Keep verdicts this process computed. A failed write is ignored: the next
+/// process reads the blobs again.
+fn store_verdicts(repo: &HistoryRepo, known: &Verdicts) {
+    remember_verdicts(repo, known);
+    let _ = write_verdicts(repo, known);
+}
+
+fn write_verdicts(repo: &HistoryRepo, known: &Verdicts) -> Result<()> {
+    let Some(file) = verdict_file(repo) else {
+        return Ok(());
+    };
+    let dir = file.parent().expect("the verdict file has a directory");
+    crate::history::store::create_private_dir(dir)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer(temporary.as_file_mut(), known)?;
+    temporary.as_file().sync_all()?;
+    mise_util::file::persist_atomic(temporary, &file)?;
+    Ok(())
+}
+
 /// Raw bytes serialized as a MessagePack `bin`, whatever the serializer's
 /// default for `Vec<u8>` is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -108,6 +197,8 @@ fn audit_history_cached(
     }
     let inspected = commits.len();
     let mut checked = BTreeSet::new();
+    let mut verdicts = load_verdicts(repo);
+    let mut computed = false;
     if !protected.is_empty() {
         repo.visit_paths_in(&commits, &protected, |commit, entry| {
             if !checked.insert((entry.path.clone(), entry.mode.clone(), entry.oid.clone())) {
@@ -115,12 +206,33 @@ fn audit_history_cached(
             }
             let path = entry.path;
             let object = (entry.mode, entry.oid);
-            let valid =
-                envelope(repo, &object, agecrypt::MAX_ENCRYPTED_BYTES)?.is_some_and(|outer| {
-                    outer.path == path
-                        && matches!(outer.mode.as_str(), "100644" | "100755" | "120000")
-                        && outer.ciphertext.0.starts_with(b"age-encryption.org/v1\n")
-                });
+            let remembered = verdicts
+                .get(&object.1)
+                .filter(|known| known.path == path && known.mode == object.0)
+                .map(|known| known.accepted);
+            let valid = match remembered {
+                Some(accepted) => accepted,
+                None => {
+                    let accepted = envelope(repo, &object, agecrypt::MAX_ENCRYPTED_BYTES)?
+                        .is_some_and(|outer| {
+                            outer.path == path
+                                && matches!(outer.mode.as_str(), "100644" | "100755" | "120000")
+                                && outer.ciphertext.0.starts_with(b"age-encryption.org/v1\n")
+                        });
+                    if verdicts.len() < MAX_VERDICTS || verdicts.contains_key(&object.1) {
+                        verdicts.insert(
+                            object.1.clone(),
+                            EnvelopeVerdict {
+                                path: path.clone(),
+                                mode: object.0.clone(),
+                                accepted,
+                            },
+                        );
+                        computed = true;
+                    }
+                    accepted
+                }
+            };
             if !valid {
                 bail!(
                     "cannot publish: encrypted path {path} has an unencrypted or invalid version in commit {commit}; encrypting the latest version does not erase earlier plaintext. Remove that history before pushing, or use `mise dot sync --allow-plaintext-history` to publish it anyway",
@@ -215,6 +327,8 @@ fn envelope(repo: &HistoryRepo, object: &Object, limit: u64) -> Result<Option<En
         return Ok(None);
     }
     // Only encrypted envelopes have this limit; do not change plaintext sync.
+    #[cfg(test)]
+    BLOB_READS.with(|reads| reads.set(reads.get() + 1));
     let bytes = repo.cat_object_bounded(&object.1, limit)?;
     let Some(body) = bytes.strip_prefix(MAGIC) else {
         return Ok(None);
@@ -566,6 +680,72 @@ mod tests {
         );
     }
 
+    /// A history whose one commit holds a valid envelope at a protected path,
+    /// audited once so the first audit's blob reads are already counted.
+    fn audited_history() -> (tempfile::TempDir, HistoryRepo, String, BTreeSet<String>) {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = HistoryRepo::open_or_init_in(tmp.path()).unwrap().unwrap();
+        let key = age::x25519::Identity::generate();
+        let recipients: Vec<Box<dyn age::Recipient + Send>> = vec![Box::new(key.to_public())];
+        let cipher = repo
+            .hash_blob(&encode("home/secret", "100644", b"private", "test", &recipients).unwrap())
+            .unwrap();
+        let tree = repo
+            .write_tree(&[("100644".into(), cipher, "home/secret".into())])
+            .unwrap();
+        let head = repo.commit_tree(&tree, vec![], "encrypted").unwrap();
+        let protected = BTreeSet::from(["home/secret".to_string()]);
+        BLOB_READS.with(|reads| reads.set(0));
+        audit_history_cached(&repo, &head, &protected).unwrap();
+        (tmp, repo, head, protected)
+    }
+
+    fn reads() -> usize {
+        BLOB_READS.with(std::cell::Cell::get)
+    }
+
+    /// A fresh process: no process-local memory of this repository.
+    fn forget_process(repo: &HistoryRepo) {
+        AUDITS.lock().unwrap().remove(repo.dir());
+        VERDICTS.lock().unwrap().remove(repo.dir());
+        BLOB_READS.with(|reads| reads.set(0));
+    }
+
+    #[test]
+    fn a_remembered_verdict_spares_the_next_audit_its_blob_reads() {
+        let (_tmp, repo, head, protected) = audited_history();
+        assert!(reads() > 0, "the first audit must read the blob");
+        forget_process(&repo);
+        audit_history_cached(&repo, &head, &protected).unwrap();
+        assert_eq!(reads(), 0, "a recorded verdict must answer without a read");
+    }
+
+    #[test]
+    fn a_verdict_recorded_for_another_path_is_a_miss() {
+        let (_tmp, repo, head, protected) = audited_history();
+        let oid = repo.object_at(&head, "home/secret").unwrap().unwrap().1;
+        forget_process(&repo);
+        let wrong = Verdicts::from([(
+            oid,
+            EnvelopeVerdict {
+                path: "home/other".into(),
+                mode: "100644".into(),
+                accepted: true,
+            },
+        )]);
+        write_verdicts(&repo, &wrong).unwrap();
+        audit_history_cached(&repo, &head, &protected).unwrap();
+        assert!(reads() > 0, "a verdict for another path must not answer");
+    }
+
+    #[test]
+    fn a_corrupt_verdict_file_is_a_miss_not_a_failure() {
+        let (_tmp, repo, head, protected) = audited_history();
+        forget_process(&repo);
+        std::fs::write(verdict_file(&repo).unwrap(), b"not json").unwrap();
+        audit_history_cached(&repo, &head, &protected).unwrap();
+        assert!(reads() > 0, "a corrupt file must not skip the blob");
+    }
     #[test]
     fn encrypted_tip_does_not_hide_plaintext_in_ancestry_or_merge_parents() {
         let tmp = tempfile::tempdir().unwrap();
