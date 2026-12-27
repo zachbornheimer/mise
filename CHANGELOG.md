@@ -1,5 +1,45 @@
 # Changelog
 
+## [2026.12.21](https://github.com/jdx/mise/releases/tag/v2026.12.21) - 2026-12-27
+
+### 🚀 Features
+
+- **(config)** read a project's safe includes in safe mode by @jdx in [#17635](https://github.com/jdx/mise/pull/17635)
+- **(doctor)** let a project check be skipped with skip_if by @jdx in [#17642](https://github.com/jdx/mise/pull/17642)
+- **(upgrade)** let breaking dependency updates merge automatically by @jdx in [#17655](https://github.com/jdx/mise/pull/17655)
+
+### 🐛 Bug Fixes
+
+- **(config)** notice when a skipped safe-mode include can be read by @jdx in [#17649](https://github.com/jdx/mise/pull/17649)
+- **(config)** keep safe mode from following config links to network shares by @jdx in [#17644](https://github.com/jdx/mise/pull/17644)
+- **(config)** keep safe mode away from network shares behind .git, watch_files and env files by @jdx in [#17646](https://github.com/jdx/mise/pull/17646)
+- **(env)** load _.source scripts whose path contains $ or other shell characters by @jdx in [#17640](https://github.com/jdx/mise/pull/17640)
+- **(lock)** keep tools from include in safe mode by @jdx in [#17628](https://github.com/jdx/mise/pull/17628)
+- **(nix)** update jdix to 1.8.0 to install more packages by @jdx in [#17627](https://github.com/jdx/mise/pull/17627)
+- **(nix)** update jdix to 1.8.1 to make R packages work by @jdx in [#17636](https://github.com/jdx/mise/pull/17636)
+- **(nix)** link the whole package so tools find ../share by @jdx in [#17648](https://github.com/jdx/mise/pull/17648)
+- **(nix)** relocate a local build again that an older version relocated by @jdx in [#17638](https://github.com/jdx/mise/pull/17638)
+- **(skills)** recognize a replaced Claude link on Windows by its file ID by @jdx in [#17626](https://github.com/jdx/mise/pull/17626)
+- **(task)** keep safe mode from contacting network shares on Windows by @jdx in [#17643](https://github.com/jdx/mise/pull/17643)
+- **(upgrade)** find tools configured under another name of the same backend by @jdx in [#17641](https://github.com/jdx/mise/pull/17641)
+- **(use)** save the tools that installed when another one fails by @jdx in [#17645](https://github.com/jdx/mise/pull/17645)
+
+### ⚡ Performance
+
+- **(nix)** look up the versions of a tool once per command by @jdx in [#17647](https://github.com/jdx/mise/pull/17647)
+
+### 📦️ Dependency Updates
+
+- upgrade aube tools and dependencies by @jdx-aube-lock[bot] in [#17652](https://github.com/jdx/mise/pull/17652)
+
+### 📦 Registry
+
+- add shell completions for hexyl by @jdx in [#17639](https://github.com/jdx/mise/pull/17639)
+
+### Ci
+
+- **(docs)** record the showreel again and tolerate a failed skill download by @jdx in [#17651](https://github.com/jdx/mise/pull/17651)
+
 ## [2026.12.20](https://github.com/jdx/mise/releases/tag/v2026.12.20) - 2026-12-27
 
 ### 🚀 Features
