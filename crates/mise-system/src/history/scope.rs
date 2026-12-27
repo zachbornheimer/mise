@@ -1255,6 +1255,18 @@ mod tests {
     use super::*;
     use crate::history::shadow::HistoryRepo;
 
+    /// A batch of saves queues on one lock, so the wait that applies when
+    /// nobody configured one has to outlast a batch; the declared setting and
+    /// the fallback for an unreadable value must agree.
+    #[test]
+    fn the_default_lock_wait_outlasts_a_batch_of_saves() {
+        let five_minutes = std::time::Duration::from_secs(5 * 60);
+        assert_eq!(parse_lock_wait("5m").unwrap(), five_minutes);
+        if std::env::var_os("MISE_HISTORY_LOCK_WAIT").is_none() {
+            assert_eq!(operation_lock_wait(), five_minutes);
+        }
+    }
+
     #[test]
     fn accepting_current_files_preserves_edits_and_other_pending_operations() -> Result<()> {
         use super::super::journal::{Capture, PathSnapshot, PathState};
