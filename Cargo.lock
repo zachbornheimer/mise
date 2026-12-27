@@ -7748,6 +7748,7 @@ dependencies = [
  "xattr",
  "yaml-edit",
  "zeroize",
+ "zstd",
 ]
 
 [[package]]

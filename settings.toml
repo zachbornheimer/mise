@@ -1784,6 +1784,18 @@ parse_env = "list_by_comma"
 rust_type = "Vec<String>"
 type = "ListString"
 
+[history.compress_index]
+default = false
+description = "Store the history index cache zstd compressed."
+docs = """
+The index under `$MISE_STATE_DIR/history/index` holds one record per checkpoint,
+each listing every tracked file, so a long history can take gigabytes.
+Compressed records are several times smaller. mise builds without this setting
+cannot read them, so enable it only where every mise sharing the state directory
+has it.
+"""
+env = "MISE_HISTORY_COMPRESS_INDEX"
+type = "Bool"
 [history.describe_command]
 default = ""
 description = "Command, such as an AI agent, that writes the description of each checkpoint the history watcher saves."
