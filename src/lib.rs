@@ -3,6 +3,7 @@
 //! is the only intended consumer; this is not a stable public API.
 
 #![allow(unknown_lints)]
+#![allow(recursion_depth_exceeding_limit)]
 #![deny(unreachable_pub)]
 
 use crate::config::SettingsExt;
