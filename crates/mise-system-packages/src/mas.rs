@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Output, Stdio};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use eyre::{Result as EyreResult, bail, eyre};
@@ -201,15 +202,37 @@ fn statuses_from_apps(apps: &[InstalledApp], requests: &[PackageRequest]) -> Vec
         .collect()
 }
 
-async fn mas_list(mas: &Path) -> Result<Vec<InstalledApp>> {
-    debug!("$ mas list --json");
-    let json_output = tokio::process::Command::new(mas)
-        .args(["list", "--json"])
+/// `mas` can wait forever on Spotlight, and its caller holds the history lock,
+/// so every other history operation would wait with it.
+const MAS_LIST_TIMEOUT: Duration = Duration::from_secs(120);
+
+async fn mas_query(mas: &Path, args: &[&str], limit: Duration) -> Result<Output> {
+    let child = tokio::process::Command::new(mas)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .output()
-        .await?;
+        .kill_on_drop(true)
+        // `mas` is a shell wrapper: end its whole process group, not just it
+        .process_group(0)
+        .spawn()?;
+    let group = child.id();
+    match tokio::time::timeout(limit, child.wait_with_output()).await {
+        Ok(output) => Ok(output?),
+        Err(_) => {
+            #[cfg(unix)]
+            if let Some(group) = group {
+                let group = nix::unistd::Pid::from_raw(group as i32);
+                let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
+            }
+            bail!("mas {} did not finish within {limit:?}", args.join(" "))
+        }
+    }
+}
+
+async fn mas_list(mas: &Path) -> Result<Vec<InstalledApp>> {
+    debug!("$ mas list --json");
+    let json_output = mas_query(mas, &["list", "--json"], MAS_LIST_TIMEOUT).await?;
     let json_err = if json_output.status.success() {
         let stdout = String::from_utf8_lossy(&json_output.stdout);
         match parse_mas_json(&stdout) {
@@ -224,13 +247,7 @@ async fn mas_list(mas: &Path) -> Result<Vec<InstalledApp>> {
     };
 
     debug!("$ mas list");
-    let text_output = tokio::process::Command::new(mas)
-        .arg("list")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .await?;
+    let text_output = mas_query(mas, &["list"], MAS_LIST_TIMEOUT).await?;
     if !text_output.status.success() {
         let json_stderr = String::from_utf8_lossy(&json_output.stderr);
         let text_stderr = String::from_utf8_lossy(&text_output.stderr);
@@ -345,6 +362,40 @@ pub fn is_adam_id(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn mas_query_ends_a_hung_wrapper_and_its_child() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mas = dir.path().join("mas");
+        let pidfile = dir.path().join("child");
+        let script = format!(
+            "#!/bin/sh\nsleep 30 &\necho $! > '{}'\nwait\n",
+            pidfile.display()
+        );
+        std::fs::write(&mas, script).unwrap();
+        std::fs::set_permissions(&mas, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let err = mas_query(&mas, &["list"], Duration::from_secs(2))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("did not finish"), "{err}");
+
+        let child = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let child = nix::unistd::Pid::from_raw(child);
+        for _ in 0..50 {
+            if nix::sys::signal::kill(child, None).is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("the wrapper's child survived the timeout");
+    }
 
     fn req(name: &str, version: Option<&str>) -> PackageRequest {
         PackageRequest {
