@@ -1015,7 +1015,8 @@ pub(crate) fn meta_cache_path_in(state_dir: &Path, uuid: &str) -> PathBuf {
 }
 
 pub(crate) fn write_meta_cache_in(state_dir: &Path, checkpoint: &Checkpoint) -> Result<()> {
-    write_json_if_changed(&meta_cache_path_in(state_dir, &checkpoint.uuid), checkpoint)
+    let path = meta_cache_path_in(state_dir, &checkpoint.uuid);
+    write_json_text_after(&path, checkpoint, cache_encoding(), true, true, || Ok(())).map(|_| ())
 }
 
 pub(crate) fn read_meta_cache_in(state_dir: &Path, uuid: &str) -> Result<Option<Checkpoint>> {
@@ -1023,7 +1024,7 @@ pub(crate) fn read_meta_cache_in(state_dir: &Path, uuid: &str) -> Result<Option<
     if !path.exists() {
         return Ok(None);
     }
-    let text = file::read_to_string(&path)?;
+    let text = read_record(&path)?;
     let checkpoint =
         serde_json::from_str(&text).wrap_err_with(|| format!("reading {}", display_path(&path)))?;
     Ok(Some(checkpoint))
@@ -1133,7 +1134,7 @@ pub(crate) fn read_commit_meta_cache_in(
     if !path.exists() {
         return Ok(None);
     }
-    let Ok(text) = file::read_to_string(&path) else {
+    let Ok(text) = read_record(&path) else {
         return Ok(None);
     };
     let Ok(cache) = serde_json::from_str::<CommitMetaCache>(&text) else {
@@ -1585,13 +1586,6 @@ pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     write_json_text(path, value, false, true).map(|_| ())
 }
 
-/// [`write_json`], leaving a file that already holds these bytes alone. An
-/// index rebuild visits every checkpoint, and rewriting each one through a
-/// temporary file and an fsync costs I/O proportional to the whole history.
-fn write_json_if_changed<T: Serialize>(path: &Path, value: &T) -> Result<()> {
-    write_json_text(path, value, true, true).map(|_| ())
-}
-
 /// Whether what a store derives from its repository has to survive a crash.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Durability {
@@ -1678,15 +1672,21 @@ impl<'a> CacheBatch<'a> {
         let durable = self.durability == Durability::Durable;
         let deferred = durable && Self::DEFERS_SYNC;
         let (state_dir, marked) = (self.state_dir, &mut self.marked);
-        let written =
-            write_json_text_after(&path, value, skip_unchanged, durable && !deferred, || {
+        let written = write_json_text_after(
+            &path,
+            value,
+            cache_encoding(),
+            skip_unchanged,
+            durable && !deferred,
+            || {
                 if deferred && !*marked {
                     file::create_dir_all(index_dir_in(state_dir))?;
                     file::write(unsynced_marker_in(state_dir), "")?;
                     *marked = true;
                 }
                 Ok(())
-            })?;
+            },
+        )?;
         if written && deferred {
             self.unsynced.push(path);
         }
@@ -1765,7 +1765,41 @@ fn write_json_text<T: Serialize>(
     skip_unchanged: bool,
     synced: bool,
 ) -> Result<bool> {
-    write_json_text_after(path, value, skip_unchanged, synced, || Ok(()))
+    write_json_text_after(path, value, Encoding::Plain, skip_unchanged, synced, || {
+        Ok(())
+    })
+}
+
+/// How a JSON record is stored.
+#[derive(Clone, Copy, Debug)]
+enum Encoding {
+    Plain,
+    /// For the per-checkpoint caches. Each record repeats the whole tracked
+    /// tree, so a long history's plain records filled tens of gigabytes;
+    /// they compress about sevenfold.
+    Zstd,
+}
+
+/// Compression is opt-in: a build without [`read_record`]'s zstd support fails
+/// on a compressed record, and several builds can share one state directory.
+fn cache_encoding() -> Encoding {
+    if mise_settings::Settings::get().history.compress_index {
+        Encoding::Zstd
+    } else {
+        Encoding::Plain
+    }
+}
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+
+/// Reads a cache record: compressed, or the plain JSON an earlier build wrote.
+fn read_record(path: &Path) -> Result<String> {
+    let mut bytes =
+        std::fs::read(path).wrap_err_with(|| format!("reading {}", display_path(path)))?;
+    if bytes.starts_with(&ZSTD_MAGIC) {
+        bytes = zstd::decode_all(bytes.as_slice())
+            .wrap_err_with(|| format!("decompressing {}", display_path(path)))?;
+    }
+    String::from_utf8(bytes).wrap_err_with(|| format!("reading {}", display_path(path)))
 }
 
 /// [`write_json_text`], running `before_write` once the file is known to
@@ -1773,23 +1807,29 @@ fn write_json_text<T: Serialize>(
 fn write_json_text_after<T: Serialize>(
     path: &Path,
     value: &T,
+    encoding: Encoding,
     skip_unchanged: bool,
     synced: bool,
     before_write: impl FnOnce() -> Result<()>,
 ) -> Result<bool> {
     let mut text = serde_json::to_string_pretty(value)?;
     text.push('\n');
+    let contents = match encoding {
+        Encoding::Plain => text.into_bytes(),
+        // level 1: a rebuild writes every record, and higher levels gain little
+        Encoding::Zstd => zstd::encode_all(text.as_bytes(), 1)?,
+    };
     let unchanged =
-        skip_unchanged && std::fs::read(path).is_ok_and(|existing| existing == text.as_bytes());
+        skip_unchanged && std::fs::read(path).is_ok_and(|existing| existing == contents);
     if !unchanged {
         before_write()?;
         if let Some(parent) = path.parent() {
             file::create_dir_all(parent)?;
         }
         if synced {
-            file::write_atomic(path, text)
+            file::write_atomic(path, contents)
         } else {
-            file::write_atomic_unsynced(path, text)
+            file::write_atomic_unsynced(path, contents)
         }
         .wrap_err_with(|| format!("writing {}", display_path(path)))?;
     }
@@ -1812,6 +1852,23 @@ mod commit_cache_tests {
     use super::*;
 
     #[test]
+    fn cache_records_default_to_plain_and_compressed_ones_still_read() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        ensure_store_dir_in(temp.path())?;
+        let checkpoint = super::super::checkpoint::test_checkpoint("abc123", None);
+        write_meta_cache_in(temp.path(), &checkpoint)?;
+        let path = meta_cache_path_in(temp.path(), "abc123");
+        // builds that cannot decompress share this state directory
+        assert!(std::fs::read(&path)?.starts_with(b"{"));
+        let read = || read_meta_cache_in(temp.path(), "abc123").map(|c| c.unwrap().uuid);
+        assert_eq!(read()?, "abc123");
+        write_json_text_after(&path, &checkpoint, Encoding::Zstd, true, true, || Ok(()))?;
+        assert!(std::fs::read(&path)?.starts_with(&ZSTD_MAGIC));
+        assert_eq!(read()?, "abc123");
+        Ok(())
+    }
+
+    #[test]
     fn commit_metadata_cache_requires_current_context_and_identity() -> Result<()> {
         let temp = tempfile::tempdir()?;
         ensure_store_dir_in(temp.path())?;
@@ -1827,7 +1884,7 @@ mod commit_cache_tests {
         );
 
         let path = commit_meta_cache_path_in(temp.path(), "abc123");
-        let mut cache: CommitMetaCache = serde_json::from_str(&file::read_to_string(&path)?)?;
+        let mut cache: CommitMetaCache = serde_json::from_str(&read_record(&path)?)?;
         cache.context.version += 1;
         write_json(&path, &cache)?;
         assert!(read_commit_meta_cache_in(temp.path(), "abc123")?.is_none());
