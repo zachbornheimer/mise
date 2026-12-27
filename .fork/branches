@@ -23,3 +23,4 @@ fix/dot-sync-lock-queue
 fix/shim-unset-latest
 perf/history-geometric-maintenance
 fix/aqua-platform-version-listing
+perf/dot-history-lazy-listing
