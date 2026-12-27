@@ -87,7 +87,7 @@ impl SwiftPlugin {
             // `pkgutil --expand-full` creates its destination, so it is a path that does
             // not exist yet inside the temporary directory.
             let tmp = tmp_dir.path().join("package");
-            CmdLineRunner::new(pkgutil_path())
+            CmdLineRunner::new(file::pkgutil_path())
                 .arg("--expand-full")
                 .arg(tarball_path)
                 .arg(&tmp)
@@ -281,53 +281,6 @@ fn parse_ldd_missing(output: &str) -> Vec<String> {
                 .map(str::to_string)
         })
         .collect()
-}
-
-#[cfg(macos)]
-fn pkgutil_path() -> PathBuf {
-    resolve_pkgutil_path(file::which("pkgutil"))
-}
-
-#[cfg(not(macos))]
-fn pkgutil_path() -> PathBuf {
-    PathBuf::from("pkgutil")
-}
-
-#[cfg(macos)]
-fn resolve_pkgutil_path(which_result: Option<PathBuf>) -> PathBuf {
-    if let Some(path) = which_result {
-        return path;
-    }
-    let fallback = PathBuf::from("/usr/sbin/pkgutil");
-    if file::is_executable(&fallback) {
-        fallback
-    } else {
-        PathBuf::from("pkgutil")
-    }
-}
-
-#[cfg(all(test, macos))]
-mod tests {
-    use super::resolve_pkgutil_path;
-    use crate::file;
-    use std::path::PathBuf;
-
-    #[test]
-    fn resolve_pkgutil_path_prefers_discovered_path() {
-        let discovered = PathBuf::from("/tmp/custom/pkgutil");
-        assert_eq!(resolve_pkgutil_path(Some(discovered.clone())), discovered);
-    }
-
-    #[test]
-    fn resolve_pkgutil_path_falls_back_to_system_location() {
-        let resolved = resolve_pkgutil_path(None);
-        let fallback = PathBuf::from("/usr/sbin/pkgutil");
-        if file::is_executable(&fallback) {
-            assert_eq!(resolved, fallback);
-        } else {
-            assert_eq!(resolved, PathBuf::from("pkgutil"));
-        }
-    }
 }
 
 #[async_trait]
