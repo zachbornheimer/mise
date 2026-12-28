@@ -2765,6 +2765,33 @@ pub fn which<P: AsRef<Path>>(name: P) -> Option<PathBuf> {
 
 /// Returns the first directly spawnable executable in PATH, expanding configured
 /// executable extensions on Windows when `name` has no extension.
+/// Resolves `pkgutil` for `.pkg` extraction. Agent and service PATHs on
+/// macOS often omit `/usr/sbin`, so fall back to its system location.
+pub fn pkgutil_path() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        resolve_pkgutil_path(which("pkgutil"), Path::new("/usr/sbin/pkgutil"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        PathBuf::from("pkgutil")
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn resolve_pkgutil_path(
+    which_result: Option<PathBuf>,
+    system_fallback: &Path,
+) -> PathBuf {
+    if let Some(path) = which_result {
+        return path;
+    }
+    if is_executable(system_fallback) {
+        return system_fallback.to_path_buf();
+    }
+    PathBuf::from("pkgutil")
+}
+
 pub fn which_spawnable(name: &str) -> Option<PathBuf> {
     _which_spawnable(name, &env::PATH)
 }
@@ -3767,7 +3794,7 @@ fn un_pkg_within_limit(archive: &Path, dest: &Path) -> Result<()> {
         dest.display()
     );
     run_blocking(|| -> Result<()> {
-        let pkgutil = cmd!("pkgutil", "--expand-full", archive, dest).start()?;
+        let pkgutil = cmd!(pkgutil_path(), "--expand-full", archive, dest).start()?;
         while pkgutil.try_wait()?.is_none() {
             let started = std::time::Instant::now();
             // Files come and go under the walk, so what cannot be read is
@@ -4859,7 +4886,7 @@ pub fn un_pkg(archive: &Path, dest: &Path) -> Result<()> {
         archive.display(),
         dest.display()
     );
-    run_blocking(|| cmd!("pkgutil", "--expand-full", archive, dest).run())?;
+    run_blocking(|| cmd!(pkgutil_path(), "--expand-full", archive, dest).run())?;
     Ok(())
 }
 
