@@ -1,5 +1,50 @@
 # Changelog
 
+## [2026.12.22](https://github.com/jdx/mise/releases/tag/v2026.12.22) - 2026-12-28
+
+### 🚀 Features
+
+- **(deps)** update terraform providers and modules with mise deps upgrade by @jdx in [#17685](https://github.com/jdx/mise/pull/17685)
+- **(deps)** update container images on any OCI registry by @jdx in [#17681](https://github.com/jdx/mise/pull/17681)
+- **(deps)** update images in Kubernetes manifests and Kustomize files by @jdx in [#17682](https://github.com/jdx/mise/pull/17682)
+- **(deps)** update Helm chart dependencies by @jdx in [#17683](https://github.com/jdx/mise/pull/17683)
+- **(upgrade)** let update groups exclude packages or cap their versions by @jdx in [#17674](https://github.com/jdx/mise/pull/17674)
+- **(upgrade)** share update pull request rules across repositories by @jdx in [#17672](https://github.com/jdx/mise/pull/17672)
+
+### 🐛 Bug Fixes
+
+- **(lock)** print one line when another command updates mise.lock by @jdx in [#17689](https://github.com/jdx/mise/pull/17689)
+- **(lock)** check an old md5 or sha1 pin when the URL is spelled differently by @jdx in [#17715](https://github.com/jdx/mise/pull/17715)
+- **(lock)** keep locked versions of task tools on install and lock by @jdx in [#17724](https://github.com/jdx/mise/pull/17724)
+- **(nix)** don't fail an upgrade when Linux arm64 lacks the new version by @jdx in [#17691](https://github.com/jdx/mise/pull/17691)
+- **(nix)** warn once that nixpkgs has no release dates by @jdx in [#17688](https://github.com/jdx/mise/pull/17688)
+- **(nix)** say what to do about wrong names, unsafe folders and cleanup by @jdx in [#17687](https://github.com/jdx/mise/pull/17687)
+- **(nix)** update jdix to 1.9.0 so Python, Git and GCC install on macOS by @jdx in [#17695](https://github.com/jdx/mise/pull/17695)
+- **(nix)** say when nixpkgs has no prebuilt package for your platform by @jdx in [#17702](https://github.com/jdx/mise/pull/17702)
+- **(nix)** open flake shells where macOS labels every new file by @jdx in [#17699](https://github.com/jdx/mise/pull/17699)
+- **(nix)** keep the locked nixpkgs revision of a tool while its version stays the same by @jdx in [#17693](https://github.com/jdx/mise/pull/17693)
+- **(nix)** notice a damaged local build when another one is missing by @jdx in [#17727](https://github.com/jdx/mise/pull/17727)
+- **(nix)** clean up the Nix store even if one package in it is damaged by @jdx in [#17704](https://github.com/jdx/mise/pull/17704)
+- **(nix)** start buildFHSEnv programs in flake shells that an older mise set up by @jdx in [#17703](https://github.com/jdx/mise/pull/17703)
+- **(shim)** keep other projects' lazy tool shims on reshim by @jdx in [#17686](https://github.com/jdx/mise/pull/17686)
+
+### 🚜 Refactor
+
+- **(upgrade)** separate update pull requests from GitHub's API by @jdx in [#17712](https://github.com/jdx/mise/pull/17712)
+
+### 🧪 Testing
+
+- **(nix)** give the sandbox interrupt test more time on a busy machine by @jdx in [#17701](https://github.com/jdx/mise/pull/17701)
+
+### 📦️ Dependency Updates
+
+- upgrade aube tools and dependencies by @jdx-aube-lock[bot] in [#17710](https://github.com/jdx/mise/pull/17710)
+- update cargo-jdx dependencies by @jdx-aube-lock[bot] in [#17711](https://github.com/jdx/mise/pull/17711)
+
+### 📦 Registry
+
+- add clasp by @jdx in [#17716](https://github.com/jdx/mise/pull/17716)
+
 ## [2026.12.21](https://github.com/jdx/mise/releases/tag/v2026.12.21) - 2026-12-28
 
 ### 🚀 Features
