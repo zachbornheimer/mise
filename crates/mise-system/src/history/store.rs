@@ -1015,7 +1015,7 @@ pub(crate) fn meta_cache_path_in(state_dir: &Path, uuid: &str) -> PathBuf {
 
 pub(crate) fn write_meta_cache_in(state_dir: &Path, checkpoint: &Checkpoint) -> Result<()> {
     let path = meta_cache_path_in(state_dir, &checkpoint.uuid);
-    write_json_text_after(&path, checkpoint, Encoding::Zstd, true, true, || Ok(())).map(|_| ())
+    write_json_text_after(&path, checkpoint, cache_encoding(), true, true, || Ok(())).map(|_| ())
 }
 
 pub(crate) fn read_meta_cache_in(state_dir: &Path, uuid: &str) -> Result<Option<Checkpoint>> {
@@ -1447,7 +1447,7 @@ impl<'a> CacheBatch<'a> {
         let written = write_json_text_after(
             &path,
             value,
-            Encoding::Zstd,
+            cache_encoding(),
             skip_unchanged,
             durable && !deferred,
             || {
@@ -1552,6 +1552,15 @@ enum Encoding {
     Zstd,
 }
 
+/// Compression is opt-in: a build without [`read_record`]'s zstd support fails
+/// on a compressed record, and several builds can share one state directory.
+fn cache_encoding() -> Encoding {
+    if mise_settings::Settings::get().history.compress_index {
+        Encoding::Zstd
+    } else {
+        Encoding::Plain
+    }
+}
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
 
 /// Reads a cache record: compressed, or the plain JSON an earlier build wrote.
@@ -1615,16 +1624,18 @@ mod commit_cache_tests {
     use super::*;
 
     #[test]
-    fn cache_records_are_compressed_and_plain_records_still_read() -> Result<()> {
+    fn cache_records_default_to_plain_and_compressed_ones_still_read() -> Result<()> {
         let temp = tempfile::tempdir()?;
         ensure_store_dir_in(temp.path())?;
         let checkpoint = super::super::checkpoint::test_checkpoint("abc123", None);
         write_meta_cache_in(temp.path(), &checkpoint)?;
         let path = meta_cache_path_in(temp.path(), "abc123");
-        assert!(std::fs::read(&path)?.starts_with(&ZSTD_MAGIC));
+        // builds that cannot decompress share this state directory
+        assert!(std::fs::read(&path)?.starts_with(b"{"));
         let read = || read_meta_cache_in(temp.path(), "abc123").map(|c| c.unwrap().uuid);
         assert_eq!(read()?, "abc123");
-        std::fs::write(&path, serde_json::to_vec_pretty(&checkpoint)?)?;
+        write_json_text_after(&path, &checkpoint, Encoding::Zstd, true, true, || Ok(()))?;
+        assert!(std::fs::read(&path)?.starts_with(&ZSTD_MAGIC));
         assert_eq!(read()?, "abc123");
         Ok(())
     }
