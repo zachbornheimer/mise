@@ -2515,6 +2515,11 @@
                 "type": "string"
               }
             },
+            "compress_index": {
+              "default": false,
+              "description": "Store the history index cache zstd compressed.",
+              "type": "boolean"
+            },
             "describe_command": {
               "default": "",
               "description": "Command, such as an AI agent, that writes the description of each checkpoint the history watcher saves.",
