@@ -23,6 +23,7 @@ use super::stop;
 use crate::history::checkpoint::{Draft, Outcome, Store};
 use crate::history::describe_command;
 use crate::history::health::{self, Health, ThrottledPath};
+use crate::history::shadow::HistoryRepo;
 use crate::history::store::{self, Trigger};
 use crate::history::sync::apply::{self, ApplyRequest};
 use crate::history::sync::network::FormatMismatch;
@@ -268,6 +269,8 @@ pub async fn run(opts: WatchOptions) -> Result<i32> {
     let mut sync_task: Option<tokio::task::JoinHandle<Result<SyncOutcome>>> = None;
     // the description command runs one checkpoint at a time, off the loop
     let mut describe_task: Option<tokio::task::JoinHandle<(u64, Result<Option<String>>)>> = None;
+    // repacking the repository runs off the loop too, one at a time
+    let mut maintain_task: Option<tokio::task::JoinHandle<Result<bool>>> = None;
     loop {
         if describe_task.is_none() {
             describe_task = start_describe(&mut capture);
@@ -312,6 +315,12 @@ pub async fn run(opts: WatchOptions) -> Result<i32> {
         };
         let describe_done = async {
             match &mut describe_task {
+                Some(task) => task.await,
+                None => std::future::pending().await,
+            }
+        };
+        let maintain_done = async {
+            match &mut maintain_task {
                 Some(task) => task.await,
                 None => std::future::pending().await,
             }
@@ -639,6 +648,9 @@ pub async fn run(opts: WatchOptions) -> Result<i32> {
                 capture.write_health();
             }
             _ = periodic_check.tick() => {
+                if maintain_task.is_none() {
+                    maintain_task = start_maintenance(&capture);
+                }
                 let executable = binary.check();
                 let gone = match executable {
                     Executable::Gone => true,
@@ -697,6 +709,27 @@ pub async fn run(opts: WatchOptions) -> Result<i32> {
             }
             _ = sync_tick => {
                 sync_task = start_sync(&mut capture, &state.tracked);
+            }
+            joined = maintain_done => {
+                maintain_task = None;
+                match joined {
+                    Ok(Ok(true)) => capture.out.emit(
+                        "maintained",
+                        "repacked the history repository",
+                        json!({}),
+                    ),
+                    Ok(Ok(false)) => {}
+                    Ok(Err(err)) => capture.out.emit(
+                        "maintain-error",
+                        &format!("history repository maintenance failed: {err:#}"),
+                        json!({ "message": format!("{err:#}") }),
+                    ),
+                    Err(err) => capture.out.emit(
+                        "maintain-error",
+                        &format!("history repository maintenance stopped unexpectedly: {err}"),
+                        json!({ "message": err.to_string() }),
+                    ),
+                }
             }
             joined = describe_done => {
                 describe_task = None;
@@ -794,6 +827,20 @@ fn start_describe(
             .and_then(|store| describe_command::run(&store, &entry, &command));
         (id, result)
     }))
+}
+
+/// Starts the repository's own upkeep (a geometric repack once loose objects
+/// or packs pile up) on a blocking task of its own: the watcher is the one
+/// long-lived writer, so it is the one place that can keep the repository
+/// from growing slower with every checkpoint.
+fn start_maintenance(capture: &Capture) -> Option<tokio::task::JoinHandle<Result<bool>>> {
+    let state_dir = capture.store.state_dir().to_path_buf();
+    Some(tokio::task::spawn_blocking(
+        move || match HistoryRepo::open_existing_in(&state_dir)? {
+            Some(repo) => repo.maintain(),
+            None => Ok(false),
+        },
+    ))
 }
 
 /// Starts one synchronization on a blocking task, per the mode: the
