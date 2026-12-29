@@ -3198,7 +3198,7 @@ impl HistoryRepo {
             .filter(|tree| !tree.is_empty())
             .ok_or_else(|| eyre::eyre!("Git did not return a merged tree"))?
             .to_owned();
-        let mut conflicts: Vec<String> = fields
+        let conflicts: Vec<String> = fields
             .filter(|path| !path.is_empty())
             .map(str::to_owned)
             .collect();
