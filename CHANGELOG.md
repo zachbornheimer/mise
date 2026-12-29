@@ -1,5 +1,115 @@
 # Changelog
 
+## [2026.12.22](https://github.com/jdx/mise/releases/tag/v2026.12.22) - 2026-12-29
+
+### 🚀 Features
+
+- **(agents)** stop the Claude Code plugin from reloading mise for every command by @jdx in [#17726](https://github.com/jdx/mise/pull/17726)
+- **(bootstrap)** keep a custom appdir when handing casks to Homebrew by @jdx in [#17719](https://github.com/jdx/mise/pull/17719)
+- **(bootstrap)** create SSH keys held by the Secure Enclave or TPM by @jdx in [#17765](https://github.com/jdx/mise/pull/17765)
+- **(bootstrap)** create and serve TPM SSH keys without ssh-tpm-agent by @jdx in [#17776](https://github.com/jdx/mise/pull/17776)
+- **(completions)** complete bun, just, zoxide, poetry and more by default by @jdx in [#17736](https://github.com/jdx/mise/pull/17736)
+- **(deps)** update terraform providers and modules with mise deps upgrade by @jdx in [#17685](https://github.com/jdx/mise/pull/17685)
+- **(deps)** update container images on any OCI registry by @jdx in [#17681](https://github.com/jdx/mise/pull/17681)
+- **(deps)** update images in Kubernetes manifests and Kustomize files by @jdx in [#17682](https://github.com/jdx/mise/pull/17682)
+- **(deps)** update Helm chart dependencies by @jdx in [#17683](https://github.com/jdx/mise/pull/17683)
+- **(deps)** hold back Go module releases that are too young by @jdx in [#17723](https://github.com/jdx/mise/pull/17723)
+- **(deps)** move Go modules to new major versions by @jdx in [#17732](https://github.com/jdx/mise/pull/17732)
+- **(deps)** update NuGet packages with mise deps upgrade by @jdx in [#17729](https://github.com/jdx/mise/pull/17729)
+- **(deps)** update Maven dependencies with mise deps upgrade by @jdx in [#17731](https://github.com/jdx/mise/pull/17731)
+- **(deps)** take security fixes early for uv, Bundler, Go and GitHub Actions by @jdx in [#17721](https://github.com/jdx/mise/pull/17721)
+- **(dotfiles)** exclude files from every dotfiles directory with one setting by @jdx in [#17750](https://github.com/jdx/mise/pull/17750)
+- **(shim)** add static shims that run global tools without starting mise by @jdx in [#17779](https://github.com/jdx/mise/pull/17779)
+- **(upgrade)** let update groups exclude packages or cap their versions by @jdx in [#17674](https://github.com/jdx/mise/pull/17674)
+- **(upgrade)** share update pull request rules across repositories by @jdx in [#17672](https://github.com/jdx/mise/pull/17672)
+- **(upgrade)** open update merge requests on GitLab by @jdx in [#17728](https://github.com/jdx/mise/pull/17728)
+- **(upgrade)** open update pull requests on Forgejo and Gitea by @jdx in [#17739](https://github.com/jdx/mise/pull/17739)
+- **(upgrade)** update the rest of a group when one tool lacks a build for a locked platform by @jdx in [#17769](https://github.com/jdx/mise/pull/17769)
+- **(upgrade)** deprecate sending GitHub tokens to servers mise cannot identify by @jdx in [#17792](https://github.com/jdx/mise/pull/17792)
+
+### 🐛 Bug Fixes
+
+- **(agents)** say why a command runs without the project's environment by @jdx in [#17786](https://github.com/jdx/mise/pull/17786)
+- **(bootstrap)** keep upgrading MacPorts packages after one fails by @jdx in [#17717](https://github.com/jdx/mise/pull/17717)
+- **(bootstrap)** apply systemd user units and services as the pull mode account by @jdx in [#17752](https://github.com/jdx/mise/pull/17752)
+- **(config)** keep edits that two commands make to a config at the same time by @jdx in [#17722](https://github.com/jdx/mise/pull/17722)
+- **(config)** read includes pinned to a SHA-256 commit in safe mode by @jdx in [#17743](https://github.com/jdx/mise/pull/17743)
+- **(config)** group tracked config warnings by cause during upgrades and deferred pruning by @jdx in [#17766](https://github.com/jdx/mise/pull/17766)
+- **(dotfiles)** read [env] values in templates by @jdx in [#17730](https://github.com/jdx/mise/pull/17730)
+- **(dotfiles)** apply permission-only changes of copied files by @jdx in [#17763](https://github.com/jdx/mise/pull/17763)
+- **(dotfiles)** report secret scan match details, skip minified JS/CSS assignments, and add allow_secret_paths by @jdx in [#17773](https://github.com/jdx/mise/pull/17773)
+- **(env)** keep variables set under another letter case on Windows when applying defaults by @jdx in [#17737](https://github.com/jdx/mise/pull/17737)
+- **(exec)** stop when locked mode finds no lock entry for a tool by @jdx in [#17749](https://github.com/jdx/mise/pull/17749)
+- **(go)** verify the new installation with its own GOROOT by @jdx in [#17801](https://github.com/jdx/mise/pull/17801)
+- **(http)** warn when a GitLab or Forgejo token is sent over plain http by @jdx in [#17791](https://github.com/jdx/mise/pull/17791)
+- **(installs)** forget cached legacy paths before relocation by @jdx in [#17803](https://github.com/jdx/mise/pull/17803)
+- **(lock)** print one line when another command updates mise.lock by @jdx in [#17689](https://github.com/jdx/mise/pull/17689)
+- **(lock)** check an old md5 or sha1 pin when the URL is spelled differently by @jdx in [#17715](https://github.com/jdx/mise/pull/17715)
+- **(lock)** keep locked versions of task tools on install and lock by @jdx in [#17724](https://github.com/jdx/mise/pull/17724)
+- **(lock)** download only from resolved URLs in safe mode by @jdx in [#17709](https://github.com/jdx/mise/pull/17709)
+- **(lockfile)** keep mise.lock in step with mise.toml when two commands run at once by @jdx in [#17700](https://github.com/jdx/mise/pull/17700)
+- **(lockfile)** warn once per command about a lockfile that cannot be read by @jdx in [#17784](https://github.com/jdx/mise/pull/17784)
+- **(nix)** don't fail an upgrade when Linux arm64 lacks the new version by @jdx in [#17691](https://github.com/jdx/mise/pull/17691)
+- **(nix)** warn once that nixpkgs has no release dates by @jdx in [#17688](https://github.com/jdx/mise/pull/17688)
+- **(nix)** say what to do about wrong names, unsafe folders and cleanup by @jdx in [#17687](https://github.com/jdx/mise/pull/17687)
+- **(nix)** update jdix to 1.9.0 so Python, Git and GCC install on macOS by @jdx in [#17695](https://github.com/jdx/mise/pull/17695)
+- **(nix)** say when nixpkgs has no prebuilt package for your platform by @jdx in [#17702](https://github.com/jdx/mise/pull/17702)
+- **(nix)** open flake shells where macOS labels every new file by @jdx in [#17699](https://github.com/jdx/mise/pull/17699)
+- **(nix)** keep the locked nixpkgs revision of a tool while its version stays the same by @jdx in [#17693](https://github.com/jdx/mise/pull/17693)
+- **(nix)** notice a damaged local build when another one is missing by @jdx in [#17727](https://github.com/jdx/mise/pull/17727)
+- **(nix)** clean up the Nix store even if one package in it is damaged by @jdx in [#17704](https://github.com/jdx/mise/pull/17704)
+- **(nix)** start buildFHSEnv programs in flake shells that an older mise set up by @jdx in [#17703](https://github.com/jdx/mise/pull/17703)
+- **(nix)** let nixpkgs programs find the certificates of macOS by @jdx in [#17707](https://github.com/jdx/mise/pull/17707)
+- **(nix)** say which file is wrong when a finished local build cannot be used by @jdx in [#17745](https://github.com/jdx/mise/pull/17745)
+- **(nix)** install and reinstall locked tools without a network by @jdx in [#17751](https://github.com/jdx/mise/pull/17751)
+- **(nix)** use the certificate list of nixpkgs on macOS by @jdx in [#17755](https://github.com/jdx/mise/pull/17755)
+- **(nix)** say more clearly what a new user has to do by @jdx in [#17764](https://github.com/jdx/mise/pull/17764)
+- **(nix)** update jdix to 1.10.0 so OCaml and Racket install on macOS by @jdx in [#17790](https://github.com/jdx/mise/pull/17790)
+- **(nix)** get large Go modules and use the HTTP proxy in local Nix builds by @jdx in [#17768](https://github.com/jdx/mise/pull/17768)
+- **(shim)** keep other projects' lazy tool shims on reshim by @jdx in [#17686](https://github.com/jdx/mise/pull/17686)
+- **(shim)** let rustup fall back to the system rust-analyzer by @jdx in [#17718](https://github.com/jdx/mise/pull/17718)
+- **(task)** skip a task when an upstream project with no matching `^` sources joins or leaves by @jdx in [#17744](https://github.com/jdx/mise/pull/17744)
+- **(task)** keep lazy tool bootstrap shims when another task reshims by @jdx in [#17775](https://github.com/jdx/mise/pull/17775)
+- **(task)** evaluate [env] once per run and apply it once by @jdx in [#17785](https://github.com/jdx/mise/pull/17785)
+- **(upgrade)** skip update pull requests that change no versions by @jdx in [#17761](https://github.com/jdx/mise/pull/17761)
+- **(upgrade)** show one lookup phase and summarize out-of-range updates by @jdx in [#17767](https://github.com/jdx/mise/pull/17767)
+- **(upgrade)** rebase on GitHub only once the box is unticked by @jdx in [#17774](https://github.com/jdx/mise/pull/17774)
+
+### 🚜 Refactor
+
+- **(upgrade)** separate update pull requests from GitHub's API by @jdx in [#17712](https://github.com/jdx/mise/pull/17712)
+
+### 📚 Documentation
+
+- **(agents)** explain that Codex command rules do not see through mise exec by @jdx in [#17772](https://github.com/jdx/mise/pull/17772)
+- **(ci)** show how to run tools without mise exec in GitLab CI by @jdx in [#17762](https://github.com/jdx/mise/pull/17762)
+- **(nix)** check a company certificate before using it by @jdx in [#17746](https://github.com/jdx/mise/pull/17746)
+- **(nix)** show how to get extensions, completions and JAVA_HOME by @jdx in [#17800](https://github.com/jdx/mise/pull/17800)
+
+### 🧪 Testing
+
+- **(nix)** give the sandbox interrupt test more time on a busy machine by @jdx in [#17701](https://github.com/jdx/mise/pull/17701)
+- **(nix)** keep the store paths of two tests short enough for macOS by @jdx in [#17793](https://github.com/jdx/mise/pull/17793)
+
+### 📦️ Dependency Updates
+
+- upgrade aube tools and dependencies by @jdx-aube-lock[bot] in [#17710](https://github.com/jdx/mise/pull/17710)
+- update cargo-jdx dependencies by @jdx-aube-lock[bot] in [#17711](https://github.com/jdx/mise/pull/17711)
+
+### 📦 Registry
+
+- add clasp by @jdx in [#17716](https://github.com/jdx/mise/pull/17716)
+- accept fish 4.10.0 reporting another version by @jdx in [#17748](https://github.com/jdx/mise/pull/17748)
+
+### Chore
+
+- **(ci)** limit cargo to two build jobs on unit-linux by @jdx in [#17798](https://github.com/jdx/mise/pull/17798)
+- pass Clippy with Rust 1.102 by @jdx in [#17788](https://github.com/jdx/mise/pull/17788)
+
+### Security
+
+- **(config)** require trust for a Git ref with a `..` segment in a tool name by @jdx in [#17733](https://github.com/jdx/mise/pull/17733)
+
 ## [2026.12.21](https://github.com/jdx/mise/releases/tag/v2026.12.21) - 2026-12-28
 
 ### 🚀 Features
