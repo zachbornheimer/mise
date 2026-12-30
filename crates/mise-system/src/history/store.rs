@@ -613,7 +613,14 @@ impl Checkpoint {
                 to: op.to.clone(),
                 undoes: op.undoes.clone(),
                 applied: op.applied.clone(),
-                affected: op.affected.iter().filter_map(portable).collect(),
+                // a machine that is thrown away will never undo this, and
+                // every later clone would carry the list: a first apply
+                // names every file it wrote
+                affected: if mise_util::env::var_is_true("MISE_HISTORY_EPHEMERAL") {
+                    vec![]
+                } else {
+                    op.affected.iter().filter_map(portable).collect()
+                },
                 sources: op
                     .sources
                     .iter()

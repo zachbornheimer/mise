@@ -36,6 +36,11 @@ each other's [history lock](/dotfiles/reference.html#history-lock). Give each
 job its own `MISE_STATE_DIR`, or set `MISE_HISTORY_ENABLED=false`, if they
 should never interact.
 
+A machine that is discarded after use, such as a sandbox that adopts a setup
+for one task, can set `MISE_HISTORY_EPHEMERAL=1`. Its operations are recorded
+without the list of paths they changed, which keeps the shared history small.
+`mise dot undo` is refused while the variable is set.
+
 ## Track files {#explicit-tracking-and-exclusions}
 
 ```sh
