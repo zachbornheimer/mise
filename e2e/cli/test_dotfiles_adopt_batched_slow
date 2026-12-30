@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# A first adoption journals its writes in batches. With more files than one
+# batch holds, it writes and undoes all of them, and a failure in a later batch
+# puts back everything the earlier ones wrote.
+require_cmd git
+export MISE_HISTORY_NOTIFY=false
+origin="$PWD/batched-origin.git"
+git init -q --bare -b main "$origin"
+mkdir -p ~/data ~/sealed
+for i in $(seq 100 400); do echo "file $i" >~/data/f"$i"; done
+echo sealed >~/sealed/last
+assert_succeed "mise dot track ~/data ~/sealed --yes"
+assert_succeed "mise dot origin set file://$origin --sync manual --yes"
+assert_succeed "mise dot sync"
+
+# a machine with its own home, configuration, and history store
+machine() {
+  local home="$1"
+  shift
+  (
+    cd "$home" || exit
+    env HOME="$home" XDG_CONFIG_HOME="$home/.config" MISE_CONFIG_DIR="$home/.config/mise" \
+      MISE_STATE_DIR="$home/.local/state/mise" MISE_DATA_DIR="$home/.local/share/mise" \
+      MISE_CACHE_DIR="$home/.cache/mise" MISE_TRUSTED_CONFIG_PATHS="$home" mise "$@"
+  )
+}
+export -f machine
+
+a="$(dirname "$HOME")/whole"
+mkdir -p "$a/.config/mise"
+assert_succeed "machine $a bootstrap --adopt file://$origin --take-remote-all --yes --only dotfiles"
+assert "find $a/data -type f | wc -l | tr -d ' '" "301"
+assert "cat $a/data/f100" "file 100"
+assert "cat $a/data/f400" "file 400"
+assert "cat $a/sealed/last" "sealed"
+assert_succeed "machine $a dot undo --yes"
+assert "find $a/data -type f 2>/dev/null | wc -l | tr -d ' '" "0"
+
+# the last file written cannot be, after a full batch has been
+b="$(dirname "$HOME")/sealed-off"
+mkdir -p "$b/.config/mise" "$b/sealed"
+chmod 500 "$b/sealed"
+assert_fail "machine $b bootstrap --adopt file://$origin --take-remote-all --yes --only dotfiles 2>&1" "Permission denied"
+assert "find $b/data -type f 2>/dev/null | wc -l | tr -d ' '" "0"
+chmod 700 "$b/sealed"

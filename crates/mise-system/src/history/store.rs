@@ -681,8 +681,11 @@ pub(crate) struct CommitOperation {
 
 impl CommitOperation {
     pub(crate) fn localize(self) -> Result<Operation> {
+        // once per operation: resolving the roots reads the file system, and a
+        // first apply lists every file it wrote
+        let roots = super::sync::layout::Roots::current();
         let local = |path: String| -> Result<String> {
-            super::sync::layout::Roots::current()
+            roots
                 .locate(&path)
                 .path()
                 .map(display_path)
@@ -1614,6 +1617,31 @@ mod commit_cache_tests {
         Ok(())
     }
 
+    #[test]
+    fn localizing_an_operation_resolves_the_roots_once() -> Result<()> {
+        use super::super::sync::layout::ROOT_RESOLUTIONS;
+
+        let paths: Vec<String> = (0..50).map(|i| format!("home/file{i}")).collect();
+        let operation = CommitOperation {
+            id: "op".into(),
+            kind: OperationKind::Apply,
+            status: OperationStatus::Completed,
+            before: None,
+            to: None,
+            undoes: None,
+            applied: None,
+            affected: paths.clone(),
+            sources: vec![],
+            directories: paths,
+            directory_modes: Default::default(),
+        };
+        let before = ROOT_RESOLUTIONS.with(std::cell::Cell::get);
+        let localized = operation.localize()?;
+        assert_eq!(ROOT_RESOLUTIONS.with(std::cell::Cell::get) - before, 1);
+        assert_eq!(localized.affected.len(), 50);
+        assert_eq!(localized.directories.len(), 50);
+        Ok(())
+    }
     fn index_of(checkpoints: &[&Checkpoint]) -> Index {
         Index {
             next_id: checkpoints.len() as u64 + 1,
