@@ -1,4 +1,0 @@
-backends = ["aqua:tkuchiki/alp"]
-description = "Access Log Profiler"
-test = { cmd = "alp --version", expected = "{{version}}" }
-version_order = "semver"

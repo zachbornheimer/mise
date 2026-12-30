@@ -1,3 +1,0 @@
-backends = ["aqua:fujiwara/tfstate-lookup"]
-description = "Lookup resource attributes in tfstate"
-version_order = "semver"

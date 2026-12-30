@@ -1,6 +1,0 @@
-backends = ["aqua:kubernetes/minikube"]
-description = "Run Kubernetes locally"
-version_order = "semver"
-
-[completions]
-minikube = "minikube completion {shell}"

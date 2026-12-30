@@ -1,4 +1,0 @@
-backends = ["aqua:jpillora/chisel", "go:github.com/jpillora/chisel"]
-description = "A fast TCP/UDP tunnel over HTTP"
-test = { cmd = "chisel --version", expected = "{{version}}" }
-version_order = "semver"

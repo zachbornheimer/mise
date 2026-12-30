@@ -1,4 +1,0 @@
-backends = ["aqua:mvdan/gofumpt"]
-description = "A stricter gofmt"
-test = { cmd = "gofumpt --version", expected = "v{{version}}" }
-version_order = "semver"

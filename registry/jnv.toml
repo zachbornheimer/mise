@@ -1,3 +1,0 @@
-backends = ["aqua:ynqa/jnv"]
-description = "interactive JSON filter using jq"
-version_order = "semver"

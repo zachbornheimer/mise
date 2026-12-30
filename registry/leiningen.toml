@@ -1,4 +1,0 @@
-backends = ["vfox:jdx/vfox-leiningen"]
-bins = ["lein"]
-description = "for automating Clojure projects without setting your hair on fire"
-version_order = "semver"

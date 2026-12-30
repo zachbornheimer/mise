@@ -1,4 +1,0 @@
-backends = ["aqua:helm/chart-releaser"]
-bins = ["cr"]
-description = "Hosting Helm Charts via GitHub Pages and Releases"
-version_order = "semver"

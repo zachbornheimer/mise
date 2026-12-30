@@ -1,8 +1,0 @@
-aliases = ["gh"]
-backends = [{ full = "aqua:cli/cli", options = { symlink_bins = "true" } }]
-description = "GitHub’s official command line tool"
-test = { cmd = "gh --version", expected = "gh version {{version}}" }
-version_order = "semver"
-
-[completions]
-gh = "gh completion -s {shell}"

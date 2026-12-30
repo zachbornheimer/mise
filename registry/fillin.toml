@@ -1,3 +1,0 @@
-backends = ["aqua:itchyny/fillin"]
-description = "fill-in your command and execute"
-version_order = "semver"

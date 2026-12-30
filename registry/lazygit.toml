@@ -1,6 +1,0 @@
-backends = ["aqua:jesseduffield/lazygit"]
-description = "simple terminal UI for git commands"
-version_order = "source"
-
-[completions]
-lazygit = "lazygit completion {shell}"
