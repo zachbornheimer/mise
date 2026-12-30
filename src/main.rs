@@ -1,5 +1,7 @@
 #![allow(unknown_lints)]
 #![deny(dead_code_pub_in_binary, unreachable_pub)]
+// newer compilers need more than 128 steps to prove the task futures `Send`
+#![recursion_limit = "256"]
 
 use crate::config::SettingsExt;
 use std::{
