@@ -5,6 +5,12 @@ use crate::history::tracked::{global_config_dir, normalize};
 
 pub(crate) const MARKER_PATH: &str = ".mise-history/format.toml";
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread resolved the roots, which reads the file system.
+    pub(crate) static ROOT_RESOLUTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Clone, Debug)]
 pub struct Roots {
     pub home: PathBuf,
@@ -13,6 +19,8 @@ pub struct Roots {
 
 impl Roots {
     pub fn current() -> Self {
+        #[cfg(test)]
+        ROOT_RESOLUTIONS.with(|count| count.set(count.get() + 1));
         Self {
             home: normalize(&mise_util::dirs::TILDE_HOME),
             config_dir: normalize(&global_config_dir()),
