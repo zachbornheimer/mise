@@ -1,6 +1,0 @@
-backends = [
-  { full = "github:editorconfig-checker/editorconfig-checker", attestations_since = "3.10.0" },
-]
-description = "A tool to verify that your files are in harmony with your .editorconfig"
-test = { cmd = "editorconfig-checker --help", expected = "editorconfig-checker [OPTIONS]" }
-version_order = "semver"

@@ -1,3 +1,0 @@
-backends = ["aqua:sunny0826/kubecm"]
-description = "Manage your kubeconfig more easily"
-version_order = "semver"

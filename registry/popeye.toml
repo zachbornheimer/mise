@@ -1,6 +1,0 @@
-backends = ["aqua:derailed/popeye"]
-description = "A Kubernetes cluster resource sanitizer"
-version_order = "semver"
-
-[completions]
-popeye = "popeye completion {shell}"

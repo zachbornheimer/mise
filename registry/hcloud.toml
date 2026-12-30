@@ -1,6 +1,0 @@
-backends = ["aqua:hetznercloud/cli"]
-description = "A command-line interface for Hetzner Cloud"
-version_order = "semver"
-
-[completions]
-hcloud = "hcloud completion {shell}"

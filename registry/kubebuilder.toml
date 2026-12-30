@@ -1,6 +1,0 @@
-backends = ["aqua:kubernetes-sigs/kubebuilder"]
-description = "Kubebuilder - SDK for building Kubernetes APIs using CRDs"
-version_order = "semver"
-
-[completions]
-kubebuilder = "kubebuilder completion {shell}"

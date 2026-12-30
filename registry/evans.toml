@@ -1,3 +1,0 @@
-backends = ["aqua:ktr0731/evans"]
-description = "Evans: more expressive universal gRPC client"
-version_order = "semver"

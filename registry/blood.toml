@@ -1,5 +1,0 @@
-backends = ["github:anomalyco/blood"]
-bins = ["blood"]
-description = "A systems programming language that compiles to native code and WebAssembly"
-test = { cmd = "blood --version", expected = "{{version}}" }
-version_order = "semver"

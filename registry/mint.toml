@@ -1,4 +1,0 @@
-backends = ["github:mint-lang/mint"]
-bins = ["mint"]
-description = "🍃 A refreshing programming language for the front-end web"
-version_order = "semver"

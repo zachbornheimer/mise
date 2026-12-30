@@ -1,3 +1,0 @@
-backends = ["aqua:peco/peco"]
-description = "Simplistic interactive filtering tool"
-version_order = "semver"

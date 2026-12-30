@@ -1,4 +1,0 @@
-backends = ["aqua:fsaintjacques/semver-tool", "vfox:jdx/vfox-semver"]
-description = "semver bash implementation"
-test = { cmd = "semver --version", expected = "semver: {{version}}" }
-version_order = "semver"

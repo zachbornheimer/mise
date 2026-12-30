@@ -1,3 +1,0 @@
-backends = ["aqua:muesli/duf"]
-description = "Disk Usage/Free Utility - a better 'df' alternative"
-version_order = "semver"

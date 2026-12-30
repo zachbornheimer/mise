@@ -1,3 +1,0 @@
-backends = ["aqua:microsoft/kiota"]
-description = "OpenAPI based HTTP Client code generator"
-version_order = "semver"

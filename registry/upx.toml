@@ -1,3 +1,0 @@
-backends = [{ full = "aqua:upx/upx", options = { symlink_bins = "true" } }]
-description = "UPX - the Ultimate Packer for eXecutables"
-version_order = "source"
