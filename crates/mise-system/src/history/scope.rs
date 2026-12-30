@@ -251,8 +251,9 @@ impl OperationScope {
         .await
     }
 
-    /// The watcher retries contention later rather than delaying its event loop.
-    pub(crate) async fn begin_automatic_apply() -> Result<Self> {
+    /// Fails at once on a held operation lock: the caller holds the sync lock,
+    /// and must release it before waiting.
+    pub(crate) async fn try_begin_apply() -> Result<Self> {
         Self::begin_with_wait(
             super::local::root(),
             OperationKind::Apply,
@@ -1240,6 +1241,10 @@ impl std::fmt::Display for OperationLockBusy {
 }
 
 impl std::error::Error for OperationLockBusy {}
+
+pub(crate) fn is_operation_lock_busy(err: &eyre::Report) -> bool {
+    err.downcast_ref::<OperationLockBusy>().is_some()
+}
 
 /// The operation lock, held without recording anything. For a step that must
 /// not overlap a history operation but cannot open a scope, such as a pull of

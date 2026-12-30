@@ -1,5 +1,10 @@
 #![allow(unknown_lints)]
+<<<<<<< HEAD
 #![allow(recursion_depth_exceeding_limit)]
+=======
+// The compiler's future-compatibility lint asks for this limit on `toolset`'s futures.
+#![recursion_limit = "256"]
+>>>>>>> 17d2590469ec7fdeb0020d869ba4a3ca15ca1a89
 #![deny(dead_code_pub_in_binary, unreachable_pub)]
 // Same nightly `Send` proof overflow as in the library (`src/lib.rs`), here in
 // `cli::project_tools`; `build.warnings` makes the warning an error.

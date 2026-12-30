@@ -3,7 +3,12 @@
 //! is the only intended consumer; this is not a stable public API.
 
 #![allow(unknown_lints)]
+<<<<<<< HEAD
 #![allow(recursion_depth_exceeding_limit)]
+=======
+// The compiler's future-compatibility lint asks for this limit on `toolset`'s futures.
+#![recursion_limit = "256"]
+>>>>>>> 17d2590469ec7fdeb0020d869ba4a3ca15ca1a89
 #![deny(unreachable_pub)]
 // The nightly trait solver overflows proving `Send` for the nested async
 // futures in `toolset::outdated`; the default limit now warns, and
