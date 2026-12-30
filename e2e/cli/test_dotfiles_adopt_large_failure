@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# A first adoption journals its writes in batches. One that fails partway must
+# put back what it wrote and leave a machine that a retry sets up completely.
+require_cmd git
+export MISE_HISTORY_NOTIFY=false
+origin="$PWD/large-origin.git"
+git init -q --bare -b main "$origin"
+mkdir -p ~/data ~/sealed
+# more files than one batch holds, and one in the last batch that cannot be
+# written on the new machine
+for i in $(seq 100 400); do echo "file $i" >~/data/f"$i"; done
+echo sealed >~/sealed/last
+assert_succeed "mise dot track ~/data ~/sealed --yes"
+assert_succeed "mise dot origin set file://$origin --sync manual --yes"
+assert_succeed "mise dot sync"
+
+home="$(dirname "$HOME")/large"
+mkdir -p "$home/.config/mise" "$home/sealed"
+chmod 500 "$home/sealed"
+machine() {
+  (
+    cd "$home" || exit
+    env HOME="$home" XDG_CONFIG_HOME="$home/.config" MISE_CONFIG_DIR="$home/.config/mise" \
+      MISE_STATE_DIR="$home/.local/state/mise" MISE_DATA_DIR="$home/.local/share/mise" \
+      MISE_CACHE_DIR="$home/.cache/mise" MISE_TRUSTED_CONFIG_PATHS="$home" mise "$@"
+  )
+}
+export home
+export -f machine
+
+assert_fail "machine bootstrap --adopt file://$origin --take-remote-all --yes --only dotfiles 2>&1" "Permission denied"
+assert "find $home/data -type f 2>/dev/null | wc -l | tr -d ' '" "0"
+
+chmod 700 "$home/sealed"
+assert_succeed "machine bootstrap --adopt file://$origin --take-remote-all --yes --only dotfiles"
+assert "cat $home/data/f100" "file 100"
+assert "cat $home/data/f400" "file 400"
+assert "cat $home/sealed/last" "sealed"
+assert "find $home/data -type f | wc -l | tr -d ' '" "301"
+assert_succeed "machine dot undo --yes"
+assert "find $home/data -type f 2>/dev/null | wc -l | tr -d ' '" "0"
