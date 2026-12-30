@@ -1,3 +1,0 @@
-backends = ["aqua:minamijoyo/tfmigrate"]
-description = "A Terraform / OpenTofu state migration tool for GitOps"
-version_order = "semver"

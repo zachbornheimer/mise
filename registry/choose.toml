@@ -1,4 +1,0 @@
-backends = ["aqua:theryangeary/choose", "cargo:choose"]
-description = "A human-friendly and fast alternative to cut (and sometimes awk)"
-test = { cmd = "choose --version", expected = "{{version}}" }
-version_order = "semver"

@@ -1,3 +1,0 @@
-backends = ["aqua:instrumenta/kubeval"]
-description = "Validate your Kubernetes configuration files, supports multiple Kubernetes versions"
-version_order = "semver"

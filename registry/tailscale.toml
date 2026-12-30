@@ -1,3 +1,0 @@
-backends = ["aqua:tailscale/tailscale"]
-description = "The easiest, most secure way to use WireGuard and 2FA"
-version_order = "semver"

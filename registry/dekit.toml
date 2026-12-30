@@ -1,5 +1,0 @@
-aliases = ["mprocs"]
-backends = ["aqua:pvolok/dekit"]
-description = "Run multiple commands in parallel"
-test = { cmd = "dekit --version", expected = "dekit {{version}}" }
-version_order = "semver"

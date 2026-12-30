@@ -1,6 +1,0 @@
-backends = ["aqua:FairwindsOps/polaris"]
-description = "Validation of best practices in your Kubernetes clusters"
-version_order = "semver"
-
-[completions]
-polaris = "polaris completion {shell}"

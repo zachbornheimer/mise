@@ -1,3 +1,0 @@
-backends = ["aqua:jreleaser/jreleaser"]
-description = "Release projects quickly and easily with JReleaser"
-version_order = "semver"

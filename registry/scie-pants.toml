@@ -1,6 +1,0 @@
-backends = [
-  { full = "github:pantsbuild/scie-pants", attestations_since = "0.13.2-beta.1" },
-]
-bins = ["scie-pants"]
-description = "Protects your Pants from the elements"
-version_order = "semver"

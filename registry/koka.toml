@@ -1,4 +1,0 @@
-backends = ["github:koka-lang/koka"]
-bins = ["koka"]
-description = "Koka language compiler and interpreter"
-version_order = "semver"

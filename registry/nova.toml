@@ -1,6 +1,0 @@
-backends = ["aqua:FairwindsOps/nova"]
-description = "Find outdated or deprecated Helm charts running in your cluster"
-version_order = "semver"
-
-[completions]
-nova = "nova completion {shell}"

@@ -1,3 +1,0 @@
-backends = ["aqua:openfaas/faas-cli"]
-description = "Official CLI for OpenFaaS"
-version_order = "semver"
