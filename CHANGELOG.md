@@ -1,5 +1,21 @@
 # Changelog
 
+## [2026.12.23](https://github.com/jdx/mise/releases/tag/v2026.12.23) - 2026-12-30
+
+### 🚀 Features
+
+- **(bootstrap)** use a custom SSH config file for remote hosts by @jdx in [#17911](https://github.com/jdx/mise/pull/17911)
+
+### ⚡ Performance
+
+- **(nix)** share the packages of flake shells between projects by @jdx in [#17912](https://github.com/jdx/mise/pull/17912)
+
+### 📦️ Dependency Updates
+
+- update jdix to 1.12.0 by @jdx in [#17919](https://github.com/jdx/mise/pull/17919)
+- upgrade aube tools and dependencies by @jdx-aube-lock[bot] in [#17920](https://github.com/jdx/mise/pull/17920)
+- update cargo-jdx dependencies by @jdx-aube-lock[bot] in [#17921](https://github.com/jdx/mise/pull/17921)
+
 ## [2026.12.22](https://github.com/jdx/mise/releases/tag/v2026.12.22) - 2026-12-30
 
 ### 🚀 Features
