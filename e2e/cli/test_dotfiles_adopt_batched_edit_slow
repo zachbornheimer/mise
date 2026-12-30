@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# A file edited while a first adoption is writing its batch stops the adoption.
+# The files it never got to must not be left looking like interrupted writes.
+require_cmd git
+export MISE_HISTORY_NOTIFY=false
+origin="$PWD/edit-origin.git"
+git init -q --bare -b main "$origin"
+mkdir -p ~/data
+for i in $(seq 100 355); do echo "file $i" >~/data/f"$i"; done
+assert_succeed "mise dot track ~/data --yes"
+assert_succeed "mise dot origin set file://$origin --sync manual --yes"
+assert_succeed "mise dot sync"
+
+home="$(dirname "$HOME")/edited"
+mkdir -p "$home/.config/mise"
+machine() {
+  (
+    cd "$home" || exit
+    env HOME="$home" XDG_CONFIG_HOME="$home/.config" MISE_CONFIG_DIR="$home/.config/mise" \
+      MISE_STATE_DIR="$home/.local/state/mise" MISE_DATA_DIR="$home/.local/share/mise" \
+      MISE_CACHE_DIR="$home/.cache/mise" MISE_TRUSTED_CONFIG_PATHS="$home" mise "$@"
+  )
+}
+export home
+export -f machine
+
+# the first file appearing means the whole batch is already journaled; the last
+# one is edited before its turn comes
+(
+  until [[ -e $home/data/f100 ]]; do :; done
+  echo mine >"$home/data/f355"
+) &
+editor=$!
+assert_fail "machine bootstrap --adopt file://$origin --take-remote-all --yes --only dotfiles 2>&1" "changed while the changes were being applied"
+kill "$editor" 2>/dev/null || true
+wait "$editor" 2>/dev/null || true
+
+assert "cat $home/data/f355" "mine"
+assert_fail "test -e $home/data/f100"
+assert_succeed "machine dot save"
+assert_not_contains "machine dot status 2>&1" "dot recover"

@@ -614,6 +614,16 @@ pub fn commit_changes(pending: Vec<PendingChange>) {
     }
 }
 
+/// Withdraws changes that were never attempted, so recovery does not take
+/// them for interrupted writes. They must be the journal's newest entries.
+pub(crate) fn abandon_changes(unattempted: &[PendingChange]) {
+    let Some(first) = unattempted.first() else {
+        return;
+    };
+    if let Err(err) = super::scope::truncate_journal(first.seq) {
+        warn!("history: {err:#}");
+    }
+}
 /// Records a free-form note on the open generation.
 pub fn note(message: impl Into<String>) {
     if let Err(err) = super::scope::record(JournalEntry::Note {

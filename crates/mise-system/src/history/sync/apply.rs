@@ -984,10 +984,18 @@ impl Applying<'_> {
         ready.sort_by_key(
             |step| matches!(&step.pending.object, Some((mode, _)) if mode == "120000"),
         );
-        for step in ready {
-            // the file may have changed since the plan was made: an edit
-            // that landed meanwhile is never overwritten (undo would bring
-            // back the planned version, not it)
+        // Each journal call rewrites the whole operation record, so journaling a
+        // first adoption one file at a time is quadratic in its file count. A
+        // process killed mid-batch leaves that batch's writes unconfirmed, which
+        // recovery reports and leaves in place; later pulls stay per file.
+        let batch_size = if self.fresh_adoption {
+            FRESH_ADOPTION_JOURNAL_BATCH
+        } else {
+            1
+        };
+        // an edit that landed since the plan was made is never overwritten
+        // (undo would bring back the planned version, not it)
+        let ensure_unchanged = |step: &Step| -> Result<()> {
             if live_object(repo, &step.path)? != step.before
                 || live_permissions(&step.path)? != step.before_mode
             {
@@ -996,43 +1004,89 @@ impl Applying<'_> {
                     display_path(&step.path)
                 );
             }
-            if step.keep {
-                // the protective checkpoint saved it on top of the adopted
-                // history; recorded as applied, it is published as this
-                // machine's change by the next sync
-                if self.protected_head.is_none() {
-                    bail!(
-                        "could not save this machine's version of {} over the adopted history; nothing more was written",
-                        display_path(&step.path)
-                    );
-                }
-                let mut next = step.pending.next.clone();
-                next.applied = step.pending.object.clone();
-                next.acknowledged = step.pending.object.clone();
-                self.sync_state
-                    .insert(step.pending.branch_path.clone(), next);
-                self.kept.push(step.pending.branch_path.clone());
-                continue;
+            Ok(())
+        };
+        for batch in ready.chunks(batch_size) {
+            // before journaling: recovery cannot tell an edit to a journaled,
+            // unwritten file from a write that was cut off
+            for &step in batch {
+                ensure_unchanged(step)?;
             }
-            let pending =
-                journal::begin_changes("history", &display_path(&step.path), [step.path.clone()])?;
-            self.touched.push(step.path.clone());
-            let affected = display_path(&step.path);
-            self.scope
-                .with_operation(|op| op.affected.push(affected.clone()));
-            match &step.pending.object {
-                Some((mode, oid)) => {
-                    replay::write_path_with_mode(repo, &step.path, mode, oid, step.desired_mode)?
-                }
-                None => replay::remove(&step.path)?,
+            let paths: Vec<PathBuf> = batch
+                .iter()
+                .filter(|step| !step.keep)
+                .map(|step| step.path.clone())
+                .collect();
+            let affected: Vec<String> = paths.iter().map(|path| display_path(path)).collect();
+            let mut pending = match affected.as_slice() {
+                [] => vec![],
+                [only] => journal::begin_changes("history", only, paths)?,
+                _ => journal::begin_changes("history", "adopted files", paths)?,
+            };
+            let mut recorded = 0;
+            if !affected.is_empty() {
+                self.scope.with_operation(|op| {
+                    recorded = op.affected.len();
+                    op.affected.extend(affected);
+                });
             }
+            let (mut attempted, mut written) = (0, 0);
+            let result = (|| -> Result<()> {
+                for step in batch {
+                    // again when other writes came between the check and this one
+                    if batch.len() > 1 {
+                        ensure_unchanged(step)?;
+                    }
+                    if step.keep {
+                        // the protective checkpoint saved it on top of the adopted
+                        // history; recorded as applied, it is published as this
+                        // machine's change by the next sync
+                        if self.protected_head.is_none() {
+                            bail!(
+                                "could not save this machine's version of {} over the adopted history; nothing more was written",
+                                display_path(&step.path)
+                            );
+                        }
+                        let mut next = step.pending.next.clone();
+                        next.applied = step.pending.object.clone();
+                        next.acknowledged = step.pending.object.clone();
+                        self.sync_state
+                            .insert(step.pending.branch_path.clone(), next);
+                        self.kept.push(step.pending.branch_path.clone());
+                        continue;
+                    }
+                    self.touched.push(step.path.clone());
+                    attempted += 1;
+                    match &step.pending.object {
+                        Some((mode, oid)) => replay::write_path_with_mode(
+                            repo,
+                            &step.path,
+                            mode,
+                            oid,
+                            step.desired_mode,
+                        )?,
+                        None => replay::remove(&step.path)?,
+                    }
+                    written += 1;
+                    let mut next = step.pending.next.clone();
+                    let oid = step.pending.object.clone();
+                    next.applied = oid.clone();
+                    next.acknowledged = oid;
+                    self.sync_state
+                        .insert(step.pending.branch_path.clone(), next);
+                }
+                Ok(())
+            })();
+            if result.is_err() {
+                self.scope
+                    .with_operation(|op| op.affected.truncate(recorded + attempted));
+            }
+            // `pending` is in step order: withdraw what was never attempted, and
+            // confirm only finished writes
+            journal::abandon_changes(&pending.split_off(attempted.min(pending.len())));
+            pending.truncate(written);
             journal::commit_changes(pending);
-            let mut next = step.pending.next.clone();
-            let oid = step.pending.object.clone();
-            next.applied = oid.clone();
-            next.acknowledged = oid;
-            self.sync_state
-                .insert(step.pending.branch_path.clone(), next);
+            result?;
         }
         // a link may point at another link written after it
         replay::retype_links(&self.touched)?;
@@ -1525,6 +1579,8 @@ fn audit_incoming_history(repo: &crate::history::shadow::HistoryRepo, head: &str
     super::files::audit_history(repo, head, &Default::default())
 }
 
+/// How many files a first adoption writes between operation record updates.
+const FRESH_ADOPTION_JOURNAL_BATCH: usize = 256;
 fn recover_step(repo: &crate::history::shadow::HistoryRepo, step: &Step) -> Result<bool> {
     let current = live_object(repo, &step.path)?;
     if same_object(&current, &step.before) && live_permissions(&step.path)? == step.before_mode {

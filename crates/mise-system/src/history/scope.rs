@@ -100,6 +100,14 @@ pub(crate) fn record_all(entries: Vec<JournalEntry>) -> Result<Option<std::ops::
     }
 }
 
+/// Drops the open journal's entries from `len` on, for changes that were
+/// announced and then never attempted.
+pub(crate) fn truncate_journal(len: u32) -> Result<()> {
+    match started() {
+        Some(shared) => lock_unpoisoned(&shared).truncate_journal(len),
+        None => Ok(()),
+    }
+}
 /// The open operation whose journal is writable.
 fn started() -> Option<Shared> {
     match &*lock_unpoisoned(&CURRENT) {
@@ -805,6 +813,11 @@ impl Writer {
         Ok(seqs)
     }
 
+    fn truncate_journal(&mut self, len: u32) -> Result<()> {
+        let dropped = self.operation_mut().journal.split_off(len as usize);
+        self.write_pending()?;
+        super::recovery::discard(self.store.state_dir(), &dropped)
+    }
     fn write_pending(&self) -> Result<()> {
         store::write_pending_in(self.store.state_dir(), &self.pending)
     }
