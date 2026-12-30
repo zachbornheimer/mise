@@ -22,9 +22,11 @@ use super::state::{self, SyncState};
 use crate::history::checkpoint::Store;
 use crate::history::journal;
 use crate::history::replay;
-use crate::history::scope::OperationScope;
+use crate::history::scope::{
+    OperationScope, hold_operation_lock, is_operation_lock_busy, operation_lock_wait,
+};
 use crate::history::shadow::HistoryRepo;
-use crate::history::store::{OperationKind, Summary};
+use crate::history::store::Summary;
 use crate::history::tracked::{TrackedSet, normalize_target};
 use mise_ui::table::MiseTable;
 use mise_util::file::display_path;
@@ -188,6 +190,7 @@ pub async fn apply(
     tracked: &TrackedSet,
     req: &ApplyRequest,
 ) -> Result<ApplyOutcome> {
+<<<<<<< HEAD
     // a pull someone ran waits its turn behind a running sync; the watcher's
     // automatic apply never waits
     let _sync_lock = if req.automatic {
@@ -196,6 +199,28 @@ pub async fn apply(
         run::lock_queued(store, req.wait)?
     };
     apply_locked(store, tracked, req).await
+=======
+    // Never wait for the operation lock while holding the sync lock: every
+    // other sync and pull would fail for as long as that operation runs.
+    let deadline = std::time::Instant::now() + operation_lock_wait();
+    loop {
+        if !req.automatic && !req.dry_run {
+            drop(hold_operation_lock().await?);
+        }
+        let sync_lock = run::lock(store)?;
+        match apply_locked(store, tracked, req).await {
+            // an operation started while this pull was planning
+            Err(err)
+                if !req.automatic
+                    && is_operation_lock_busy(&err)
+                    && std::time::Instant::now() < deadline =>
+            {
+                drop(sync_lock);
+            }
+            outcome => return outcome,
+        }
+    }
+>>>>>>> 17d2590469ec7fdeb0020d869ba4a3ca15ca1a89
 }
 
 /// Applies a prepared synchronization while the caller holds the sync lock.
@@ -1522,10 +1547,8 @@ pub(crate) async fn apply_locked_with_scope(
     let reload = crate::history::config::reload_commands()?;
     let scope = if let Some(scope) = operation_scope.take() {
         scope
-    } else if req.automatic {
-        OperationScope::begin_automatic_apply().await?
     } else {
-        OperationScope::begin_kind(OperationKind::Apply, "dotfiles pull", false).await?
+        OperationScope::try_begin_apply().await?
     };
     scope.with_operation(|op| {
         op.applied = status.upstream_commit.clone();
