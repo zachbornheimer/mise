@@ -3,6 +3,8 @@
 //! is the only intended consumer; this is not a stable public API.
 
 #![allow(unknown_lints)]
+// The compiler's future-compatibility lint asks for this limit on `toolset`'s futures.
+#![recursion_limit = "256"]
 #![deny(unreachable_pub)]
 
 use crate::config::SettingsExt;

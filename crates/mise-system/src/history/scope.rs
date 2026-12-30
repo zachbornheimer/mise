@@ -223,8 +223,9 @@ impl OperationScope {
         Self::begin_with_wait(kind, command, dry_run, operation_lock_wait(), false).await
     }
 
-    /// The watcher retries contention later rather than delaying its event loop.
-    pub(crate) async fn begin_automatic_apply() -> Result<Self> {
+    /// Fails at once on a held operation lock: the caller holds the sync lock,
+    /// and must release it before waiting.
+    pub(crate) async fn try_begin_apply() -> Result<Self> {
         Self::begin_with_wait(
             OperationKind::Apply,
             "dotfiles pull",
@@ -1196,6 +1197,10 @@ impl std::fmt::Display for OperationLockBusy {
 
 impl std::error::Error for OperationLockBusy {}
 
+pub(crate) fn is_operation_lock_busy(err: &eyre::Report) -> bool {
+    err.downcast_ref::<OperationLockBusy>().is_some()
+}
+
 /// The operation lock, held without recording anything. For a step that must
 /// not overlap a history operation but cannot open a scope, such as a pull of
 /// the config the scope would have to read. Released on drop.
@@ -1253,7 +1258,7 @@ fn acquire_operation_lock(store: &Store, wait: std::time::Duration) -> Result<fs
 /// How long an operation waits for a running one (`history.lock_wait`), and
 /// how often it looks. An unreadable value falls back to the default rather
 /// than failing a command that only wanted to save.
-fn operation_lock_wait() -> std::time::Duration {
+pub(crate) fn operation_lock_wait() -> std::time::Duration {
     const DEFAULT: std::time::Duration = std::time::Duration::from_secs(30);
     match parse_lock_wait(&Settings::get().history.lock_wait) {
         Ok(wait) => wait,
