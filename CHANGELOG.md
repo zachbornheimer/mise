@@ -1,5 +1,33 @@
 # Changelog
 
+## [2026.12.23](https://github.com/jdx/mise/releases/tag/v2026.12.23) - 2026-12-30
+
+### 🚀 Features
+
+- **(bootstrap)** use a custom SSH config file for remote hosts by @jdx in [#17911](https://github.com/jdx/mise/pull/17911)
+- **(nix)** install the part of a package that a nixpkgs name stands for by @jdx in [#17924](https://github.com/jdx/mise/pull/17924)
+- **(nix)** record which relocation rules made a tool's copy by @jdx in [#17928](https://github.com/jdx/mise/pull/17928)
+
+### 🐛 Bug Fixes
+
+- **(config)** let an including file supply what an include requires by @jdx in [#17914](https://github.com/jdx/mise/pull/17914)
+- **(hooks)** don't hang on a named pipe in place of .git by @jdx in [#17926](https://github.com/jdx/mise/pull/17926)
+- **(nix)** keep the installed tool until a forced install is done by @jdx in [#17927](https://github.com/jdx/mise/pull/17927)
+
+### ⚡ Performance
+
+- **(nix)** share the packages of flake shells between projects by @jdx in [#17912](https://github.com/jdx/mise/pull/17912)
+
+### 🧪 Testing
+
+- **(nix)** fix rare failures of two tests by @jdx in [#17923](https://github.com/jdx/mise/pull/17923)
+
+### 📦️ Dependency Updates
+
+- update jdix to 1.12.0 by @jdx in [#17919](https://github.com/jdx/mise/pull/17919)
+- upgrade aube tools and dependencies by @jdx-aube-lock[bot] in [#17920](https://github.com/jdx/mise/pull/17920)
+- update cargo-jdx dependencies by @jdx-aube-lock[bot] in [#17921](https://github.com/jdx/mise/pull/17921)
+
 ## [2026.12.22](https://github.com/jdx/mise/releases/tag/v2026.12.22) - 2026-12-30
 
 ### 🚀 Features
