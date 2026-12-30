@@ -1,4 +1,6 @@
 #![allow(unknown_lints)]
+// The compiler's future-compatibility lint asks for this limit on `toolset`'s futures.
+#![recursion_limit = "256"]
 #![deny(dead_code_pub_in_binary, unreachable_pub)]
 
 use crate::config::SettingsExt;
