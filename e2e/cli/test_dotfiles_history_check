@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# A file that fails its [history.check] is not published; its fix is.
+require_cmd git
+origin="$PWD/check-origin.git"
+git init -q --bare -b main "$origin"
+cat >"$MISE_CONFIG_DIR/config.toml" <<'TOML'
+[history.check]
+"~/*.ts" = '! grep -q TWICE "$MISE_CHECK_FILE"'
+TOML
+echo once >~/.hook.ts
+assert_succeed "mise bootstrap dotfiles track ~/.hook.ts"
+assert_succeed "mise bootstrap dotfiles origin set file://$origin --sync manual --yes"
+initial=$(git --git-dir="$origin" rev-parse main)
+
+echo TWICE >~/.hook.ts
+assert_succeed "mise bootstrap dotfiles save"
+assert_fail "mise bootstrap dotfiles sync" "not publishing"
+assert "git --git-dir=$origin rev-parse main" "$initial"
+
+echo repaired >~/.hook.ts
+assert_succeed "mise bootstrap dotfiles save"
+assert_succeed "mise bootstrap dotfiles sync"
+assert "git --git-dir=$origin show main:home/.hook.ts" "repaired"
