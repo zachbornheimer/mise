@@ -272,7 +272,7 @@ pub async fn undo(req: UndoRequest) -> Result<()> {
     ensure_enabled()?;
     // operations recorded without their paths would be passed over, and an
     // older one reversed in their place
-    if mise_util::env::var_is_true("MISE_HISTORY_EPHEMERAL") {
+    if crate::history::store::is_ephemeral() {
         bail!("nothing can be undone with MISE_HISTORY_EPHEMERAL set");
     }
     let (store, tracked, entries) = crate::history::open().await?;

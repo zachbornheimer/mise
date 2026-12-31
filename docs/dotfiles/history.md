@@ -38,7 +38,8 @@ should never interact.
 
 A machine that is discarded after use, such as a sandbox that adopts a setup
 for one task, can set `MISE_HISTORY_EPHEMERAL=1`. Its operations are recorded
-without the list of paths they changed, which keeps the shared history small.
+without the list of paths they changed, which keeps the shared history small,
+and it does not index those lists for operations other machines published.
 `mise dot undo` is refused while the variable is set.
 
 ## Track files {#explicit-tracking-and-exclusions}

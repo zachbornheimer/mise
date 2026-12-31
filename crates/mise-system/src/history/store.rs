@@ -613,10 +613,9 @@ impl Checkpoint {
                 to: op.to.clone(),
                 undoes: op.undoes.clone(),
                 applied: op.applied.clone(),
-                // a machine that is thrown away will never undo this, and
                 // every later clone would carry the list: a first apply
                 // names every file it wrote
-                affected: if mise_util::env::var_is_true("MISE_HISTORY_EPHEMERAL") {
+                affected: if is_ephemeral() {
                     vec![]
                 } else {
                     op.affected.iter().filter_map(portable).collect()
@@ -686,6 +685,10 @@ pub(crate) struct CommitOperation {
     pub directory_modes: BTreeMap<String, u32>,
 }
 
+/// Whether this machine is thrown away after use, and so never undoes anything.
+pub(crate) fn is_ephemeral() -> bool {
+    mise_util::env::var_is_true("MISE_HISTORY_EPHEMERAL")
+}
 impl CommitOperation {
     pub(crate) fn localize(self) -> Result<Operation> {
         // once per operation: resolving the roots reads the file system, and a
@@ -712,11 +715,16 @@ impl CommitOperation {
             to: self.to,
             undoes: self.undoes,
             applied: self.applied,
-            affected: self
-                .affected
-                .into_iter()
-                .map(local)
-                .collect::<Result<_>>()?,
+            // only undo reads the list, so a discarded machine does not index
+            // the ones other machines published either
+            affected: if is_ephemeral() {
+                vec![]
+            } else {
+                self.affected
+                    .into_iter()
+                    .map(local)
+                    .collect::<Result<_>>()?
+            },
             sources: self
                 .sources
                 .into_iter()

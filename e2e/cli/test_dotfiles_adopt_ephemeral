@@ -30,3 +30,16 @@ assert "git --git-dir=$home/.local/state/mise/history/repo.git log -1 --format=%
 assert "git --git-dir=$home/.local/state/mise/history/repo.git log -1 --format=%B main | grep '^Mise-History:' | grep -c unmistakable-name || true" "0"
 # without the paths, undo cannot tell which operation was this machine's last
 assert_fail "machine env MISE_HISTORY_EPHEMERAL=1 mise dot undo --yes 2>&1" "MISE_HISTORY_EPHEMERAL"
+
+# nor does it keep the lists other machines published: an ordinary machine
+# publishes its adoption, and a discarded one reads it without the paths
+ordinary="$(dirname "$HOME")/ordinary"
+mkdir -p "$ordinary/.config/mise"
+assert_succeed "home=$ordinary machine mise bootstrap --adopt file://$origin --take-remote-all --yes --only dotfiles"
+assert_succeed "home=$ordinary machine mise dot sync"
+later="$(dirname "$HOME")/later"
+mkdir -p "$later/.config/mise"
+assert_succeed "home=$later machine env MISE_HISTORY_EPHEMERAL=1 mise bootstrap --adopt file://$origin --take-remote-all --yes --only dotfiles"
+listed="cat .local/state/mise/history/index/meta/*.json | jq -r '.. | objects | .affected? // empty | .[]' | wc -l | tr -d ' '"
+assert_succeed "cd $ordinary && test \$($listed) -gt 0"
+assert "cd $later && $listed" "0"
