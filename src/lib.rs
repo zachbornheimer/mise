@@ -2,6 +2,7 @@
 //! command line is built on. The `mise` binary (`src/main.rs` and `src/cli/`)
 //! is the only intended consumer; this is not a stable public API.
 
+#![recursion_limit = "256"]
 #![allow(unknown_lints)]
 #![deny(unreachable_pub)]
 

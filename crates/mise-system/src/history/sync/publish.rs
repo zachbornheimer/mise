@@ -30,6 +30,20 @@ pub(crate) fn build(
         return Ok(None);
     }
     let tree = repo.output_tree_of(local)?;
+    if let Some(remote) = &heads.remote {
+        if !publication_adds_a_change(repo, local, remote)? {
+            return Ok(None);
+        }
+        if heads.base.as_ref() == Some(remote)
+            && let Some(tip) = publishable_tip(repo, local, remote)?
+            && tip != *local
+        {
+            // Only local bookkeeping checkpoints follow the tip; publish it
+            // without moving local history or inventing another commit.
+            audit(repo, &tip, upstream, allow_plaintext_history)?;
+            return Ok(Some(tip));
+        }
+    }
     if let Some(remote) = &heads.remote
         && heads.base.as_ref() != Some(remote)
     {
@@ -84,17 +98,72 @@ pub(crate) fn build(
     let Some(candidate) = heads.candidate(repo, &tree)? else {
         return Ok(None);
     };
+    audit(repo, &candidate.commit, upstream, allow_plaintext_history)?;
+    candidate.adopt(repo)?;
+    Ok(Some(candidate.commit))
+}
+
+fn audit(
+    repo: &HistoryRepo,
+    commit: &str,
+    upstream: Option<&str>,
+    allow_plaintext_history: bool,
+) -> Result<()> {
     if !allow_plaintext_history {
-        super::files::audit_history(repo, &candidate.commit, &Default::default())?;
+        super::files::audit_history(repo, commit, &Default::default())?;
         super::secrets::audit_unpublished(
             repo,
-            &candidate.commit,
+            commit,
             upstream,
             &mise_settings::Settings::get().history.allow_secret_values,
         )?;
     }
-    candidate.adopt(repo)?;
-    Ok(Some(candidate.commit))
+    Ok(())
+}
+
+/// Whether publication would add any saved file the origin does not already
+/// hold. A local commit whose tree equals one of its parents changed no file
+/// (including a merge that only adopts one side), so a chain of such commits
+/// ending at the origin's tree has nothing new to publish.
+fn publication_adds_a_change(repo: &HistoryRepo, local: &str, remote: &str) -> Result<bool> {
+    let tree = repo.output_tree_of(local)?;
+    if tree != repo.output_tree_of(remote)? {
+        return Ok(true);
+    }
+    for commit in repo.rev_list_after(local, remote)? {
+        let commit_tree = repo.output_tree_of(&commit)?;
+        let mut matches_parent = false;
+        for parent in repo.parents_of(&commit)? {
+            if repo.output_tree_of(&parent)? == commit_tree {
+                matches_parent = true;
+                break;
+            }
+        }
+        if !matches_parent {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The newest local commit after `remote` that changes the saved tree or
+/// carries a merge. Commits after it are single-parent checkpoints whose tree
+/// matches their parent, so the origin already holds their bytes. `None` means
+/// every local commit after `remote` is one of those checkpoints.
+fn publishable_tip(repo: &HistoryRepo, local: &str, remote: &str) -> Result<Option<String>> {
+    let mut cursor = local.to_string();
+    while cursor != remote {
+        let parents = repo.parents_of(&cursor)?;
+        if parents.len() != 1 {
+            return Ok(Some(cursor));
+        }
+        let parent = &parents[0];
+        if repo.output_tree_of(&cursor)? != repo.output_tree_of(parent)? {
+            return Ok(Some(cursor));
+        }
+        cursor = parent.clone();
+    }
+    Ok(None)
 }
 
 pub(crate) fn push(

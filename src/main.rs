@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 #![allow(unknown_lints)]
 #![deny(dead_code_pub_in_binary, unreachable_pub)]
 

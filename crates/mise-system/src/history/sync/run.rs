@@ -433,8 +433,11 @@ pub(crate) fn sync_locked(
             };
             // The candidate may be our own new merge commit. A rejected
             // push must retry from it, without treating it as another
-            // writer's change or dropping either parent history.
-            shared.checkpoint = Some(commit.clone());
+            // writer's change or dropping either parent history. Publishing
+            // an earlier unchanged tip leaves local checkpoints in place.
+            shared.checkpoint = repo
+                .ref_oid(crate::history::shadow::HistoryRepo::HISTORY_REF)?
+                .or_else(|| Some(commit.clone()));
             // origin may accept this before we can record that it did
             repo.update_ref(PUSHING_REF, &commit, repo.ref_oid(PUSHING_REF)?.as_deref())?;
             match publish::push(&remote, &origin.branch, &commit, upstream_commit.as_deref())? {
