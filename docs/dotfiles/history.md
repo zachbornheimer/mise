@@ -416,6 +416,23 @@ setup steps such as installing shell plugins or fixing permissions in the
 [`bootstrap` task](/bootstrap.html#the-bootstrap-task), which runs on adoption
 and on each `mise bootstrap` after a shared update.
 
+### Check files before publishing them {#check-files-before-publishing}
+
+Two machines can change the same file in ways Git merges cleanly but that leave
+it unloadable, such as both adding the same declaration. Add a check so such a
+file is never published:
+
+```toml
+[history.check]
+"~/.config/app/**/*.ts" = 'bun build --no-bundle "$MISE_CHECK_FILE" >/dev/null'
+```
+
+Before `mise dot sync` publishes, it runs each matching command on every file
+that publication would change. `$MISE_CHECK_FILE` names a temporary copy of the
+version to be published, decrypted if the file is encrypted, with the same file
+name. If a command fails, nothing is published and the sync reports the file and
+the command's error output. Fix the file, then sync again. mise reads these
+commands from your system and global config only.
 ## After your home directory moves {#rehome}
 
 History saves files under `~` relative to your home directory, so a history

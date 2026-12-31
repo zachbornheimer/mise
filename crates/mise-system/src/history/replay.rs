@@ -2158,33 +2158,37 @@ mod permission_tests {
     }
 }
 
+/// The matcher of a `[history.reload]` or `[history.check]` glob; `None` when
+/// the glob is invalid.
+pub(super) fn reload_glob(glob: &str) -> Option<globset::GlobMatcher> {
+    // touched paths are normalized (a symlinked `$HOME` resolved), so
+    // the glob's home is too; the home is literal, so a `[` in its name
+    // is escaped, and only the rest of the pattern is glob syntax
+    let expanded = match glob.strip_prefix("~/") {
+        Some(rest) => {
+            let home = super::tracked::normalize(&mise_util::dirs::TILDE_HOME);
+            let home = globset::escape(&home.to_string_lossy());
+            format!(
+                "{}{}{rest}",
+                home.trim_end_matches(['/', '\\']),
+                std::path::MAIN_SEPARATOR
+            )
+        }
+        None => file::replace_path(Path::new(glob))
+            .to_string_lossy()
+            .into_owned(),
+    };
+    Some(globset::Glob::new(&expanded).ok()?.compile_matcher())
+}
 /// Runs the reload commands whose glob matches a touched path, each once,
 /// best-effort.
 pub fn run_reload(reload: &IndexMap<String, String>, touched: &[PathBuf]) {
     let mut commands: Vec<&String> = vec![];
     for (glob, command) in reload {
-        // touched paths are normalized (a symlinked `$HOME` resolved), so
-        // the glob's home is too; the home is literal, so a `[` in its name
-        // is escaped, and only the rest of the pattern is glob syntax
-        let expanded = match glob.strip_prefix("~/") {
-            Some(rest) => {
-                let home = super::tracked::normalize(&mise_util::dirs::TILDE_HOME);
-                let home = globset::escape(&home.to_string_lossy());
-                format!(
-                    "{}{}{rest}",
-                    home.trim_end_matches(['/', '\\']),
-                    std::path::MAIN_SEPARATOR
-                )
-            }
-            None => file::replace_path(Path::new(glob))
-                .to_string_lossy()
-                .into_owned(),
-        };
-        let Ok(pattern) = globset::Glob::new(&expanded) else {
+        let Some(matcher) = reload_glob(glob) else {
             warn!("history: invalid [history.reload] glob {glob:?}");
             continue;
         };
-        let matcher = pattern.compile_matcher();
         if touched.iter().any(|path| matcher.is_match(path)) && !commands.contains(&command) {
             commands.push(command);
         }

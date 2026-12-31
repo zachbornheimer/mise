@@ -374,6 +374,7 @@ pub(crate) fn sync_locked(
         {
             audit_publication(repo, &head, tracked)?;
         }
+        let checks = crate::history::config::check_commands()?;
         let mut plans;
         let mut attempts = 0;
         loop {
@@ -431,6 +432,7 @@ pub(crate) fn sync_locked(
             else {
                 break;
             };
+            super::check::verify(repo, upstream_commit.as_deref(), &commit, &checks)?;
             // The candidate may be our own new merge commit. A rejected
             // push must retry from it, without treating it as another
             // writer's change or dropping either parent history.

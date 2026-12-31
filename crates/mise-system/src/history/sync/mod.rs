@@ -10,6 +10,7 @@
 use eyre::{Result, bail};
 
 pub mod apply;
+mod check;
 mod directories;
 pub(crate) mod files;
 pub(crate) mod format;

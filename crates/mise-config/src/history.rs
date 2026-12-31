@@ -26,6 +26,10 @@ pub struct HistoryTomlConfig {
     #[serde(default)]
     #[schemars(regex(pattern = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"))]
     pub machine: Option<String>,
+    /// commands a matching file must pass before dotfiles sync publishes it (trusted global or system config only)
+    #[serde(default)]
+    #[schemars(with = "IndexMap<String, HistoryCheckCommand>")]
+    pub check: IndexMap<String, String>,
     /// commands run once after a rollback, undo, pull, or dotfiles apply writes a path matching the glob (trusted global or system config only)
     #[serde(default)]
     #[schemars(with = "IndexMap<String, HistoryReloadCommand>")]
@@ -39,6 +43,9 @@ pub struct HistoryTomlConfig {
 #[derive(JsonSchema)]
 pub struct HistoryReloadCommand(pub String);
 
+/// command that must succeed on $MISE_CHECK_FILE before a file matching this glob is published
+#[derive(JsonSchema)]
+pub struct HistoryCheckCommand(pub String);
 // Public recipients shared by every encrypted dotfile.
 #[derive(Debug, Clone, Deserialize, Default, JsonSchema)]
 #[serde(deny_unknown_fields)]

@@ -335,7 +335,7 @@ pub(crate) fn holds(
             .is_ok_and(|oid| oid == decrypted.1)
 }
 
-fn encrypt(
+pub(super) fn encrypt(
     repo: &HistoryRepo,
     path: &str,
     object: &Object,

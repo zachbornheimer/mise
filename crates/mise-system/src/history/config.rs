@@ -191,18 +191,30 @@ fn read_layer(path: &Path) -> Result<Option<HistoryTomlConfig>> {
 /// earlier one for the same glob. Read from the trusted layers only, and
 /// resolved before an operation begins so nothing it writes can change it.
 pub fn reload_commands() -> Result<IndexMap<String, String>> {
+    trusted_commands("reload", |layer| &layer.reload)
+}
+
+/// The effective `[history.check]` map, resolved like [`reload_commands`].
+pub(crate) fn check_commands() -> Result<IndexMap<String, String>> {
+    trusted_commands("check", |layer| &layer.check)
+}
+
+fn trusted_commands(
+    table: &str,
+    select: fn(&HistoryTomlConfig) -> &IndexMap<String, String>,
+) -> Result<IndexMap<String, String>> {
     let mut commands = IndexMap::new();
     for (path, layer) in layers()? {
         if !crate::host::is_trusted(&path) {
-            if !layer.reload.is_empty() {
+            if !select(&layer).is_empty() {
                 warn!(
-                    "history: ignoring [history.reload] in untrusted {}",
+                    "history: ignoring [history.{table}] in untrusted {}",
                     display_path(&path)
                 );
             }
             continue;
         }
-        for (glob, command) in &layer.reload {
+        for (glob, command) in select(&layer) {
             commands.insert(glob.clone(), command.clone());
         }
     }
