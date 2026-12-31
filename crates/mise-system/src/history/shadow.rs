@@ -22,6 +22,10 @@ use mise_util::file::display_path;
 use mise_util::git::{GitPlumbing, PlumbingCall};
 
 /// Regular files above this size are left out of a snapshot.
+/// How many of the newest commits a discarded machine indexes. A sandbox runs
+/// for under an hour; the fleet saves a few hundred commits in several hours.
+const EPHEMERAL_HISTORY_WINDOW: usize = 256;
+
 pub(crate) const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 /// An entry with more files than this is cut short.
 pub(crate) const MAX_FILES: u64 = 100_000;
@@ -962,6 +966,36 @@ impl HistoryRepo {
             .collect())
     }
 
+    /// Up to `limit` commits and messages, newest commit time first. Unlike
+    /// a topological walk, this reads no further back than what it returns.
+    fn newest_history_messages(&self, limit: usize) -> Result<Vec<(String, String)>> {
+        use gix::revision::walk::Sorting;
+        use gix::traverse::commit::simple::CommitTimeOrder;
+
+        let repo = self.gix()?;
+        let Some(mut head) = repo.try_find_reference(Self::HISTORY_REF)? else {
+            return Ok(vec![]);
+        };
+        let head = head.peel_to_id()?.detach();
+        let mut messages = vec![];
+        let walk = repo
+            .rev_walk([head])
+            .sorting(Sorting::ByCommitTime(CommitTimeOrder::NewestFirst))
+            .all()?;
+        for info in walk.take(limit) {
+            let id = info?.id;
+            let object = repo.find_commit(id)?;
+            let message = object.message_raw()?;
+            let message = String::from_utf8_lossy(message.as_ref()).trim().to_string();
+            messages.push((id.to_string(), message));
+        }
+        Ok(messages)
+    }
+
+    /// The commit `spec` names, when this repository holds it.
+    pub(crate) fn commit_named(&self, spec: &str) -> Result<Option<String>> {
+        self.ref_oid(&format!("{spec}^{{commit}}"))
+    }
     /// Every commit and message in ordinary ancestry, newest first.
     ///
     /// Reading messages through gix avoids starting a Git process for every
@@ -969,6 +1003,11 @@ impl HistoryRepo {
     /// the repository for each walk so objects and refs written by Git are
     /// always visible.
     pub(crate) fn history_messages(&self) -> Result<Vec<(String, String)>> {
+        // a discarded machine indexes only recent checkpoints: walking and
+        // deriving all of a long history takes minutes on every new machine
+        if super::store::is_ephemeral() {
+            return self.newest_history_messages(EPHEMERAL_HISTORY_WINDOW);
+        }
         let repo = self.gix()?;
         let Some(mut head) = repo.try_find_reference(Self::HISTORY_REF)? else {
             return Ok(vec![]);

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# A throwaway machine indexes only the newest checkpoints of a long history.
+# Adopt, rollback, save and publish still work, and history stays complete.
+require_cmd git
+export MISE_HISTORY_NOTIFY=false
+origin="$PWD/window-origin.git"
+git init -q --bare -b main "$origin"
+mkdir -p ~/data
+echo ancient >~/data/note
+assert_succeed "mise dot track ~/data --yes"
+assert_succeed "mise dot origin set file://$origin --sync manual --yes"
+assert_succeed "mise dot sync"
+ancient=$(git --git-dir="$origin" rev-parse main)
+echo first >~/data/note
+assert_succeed "mise dot save"
+assert_succeed "mise dot sync"
+
+# grow the history past the window without 300 saves
+parent=$(git --git-dir="$origin" rev-parse main)
+for _ in $(seq 1 300); do
+  parent=$(git --git-dir="$origin" log -1 --format=%B "$parent" |
+    GIT_AUTHOR_NAME=e2e GIT_AUTHOR_EMAIL=e2e@localhost GIT_COMMITTER_NAME=e2e GIT_COMMITTER_EMAIL=e2e@localhost \
+      git --git-dir="$origin" commit-tree "$parent^{tree}" -p "$parent")
+done
+git --git-dir="$origin" update-ref refs/heads/main "$parent"
+published=$(git --git-dir="$origin" rev-list --count main)
+
+home="$(dirname "$HOME")/throwaway"
+mkdir -p "$home/.config/mise"
+machine() {
+  (
+    cd "$home" || exit
+    env HOME="$home" XDG_CONFIG_HOME="$home/.config" MISE_CONFIG_DIR="$home/.config/mise" \
+      MISE_STATE_DIR="$home/.local/state/mise" MISE_DATA_DIR="$home/.local/share/mise" \
+      MISE_CACHE_DIR="$home/.cache/mise" MISE_TRUSTED_CONFIG_PATHS="$home" MISE_HISTORY_EPHEMERAL=1 "$@"
+  )
+}
+export home
+export -f machine
+records="find $home/.local/state/mise/history/index/meta -type f | wc -l | tr -d ' '"
+
+assert_succeed "machine mise bootstrap --adopt file://$origin --take-remote-all --yes --only dotfiles"
+assert "cat $home/data/note" "first"
+assert_succeed "test \$($records) -le 260"
+
+# roll back to a published commit inside the window
+echo broken >"$home/data/note"
+assert_succeed "machine mise dot save"
+assert_succeed "machine mise dot rollback $home/data/note --to commit:$parent --yes"
+assert "cat $home/data/note" "first"
+
+# and to one far older than the window: self-repair restores by commit
+assert_succeed "machine mise dot rollback $home/data/note --to commit:$ancient --yes"
+assert "cat $home/data/note" "ancient"
+assert_succeed "test \$($records) -le 270"
+
+# publishing keeps every earlier commit
+echo second >"$home/data/note"
+assert_succeed "machine mise dot save"
+assert_succeed "machine mise dot sync"
+assert_succeed "git --git-dir=$origin merge-base --is-ancestor $parent main"
+assert_succeed "test \$(git --git-dir=$origin rev-list --count main) -gt $published"

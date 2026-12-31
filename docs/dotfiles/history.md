@@ -42,6 +42,10 @@ without the list of paths they changed, which keeps the shared history small,
 and it does not index those lists for operations other machines published.
 `mise dot undo` is refused while the variable is set.
 
+Such a machine also indexes only the newest 256 commits, so `mise dot history`
+lists no older checkpoint. The commits stay in the repository:
+`mise dot rollback <path> --to commit:<sha>` still reaches any of them.
+
 ## Track files {#explicit-tracking-and-exclusions}
 
 ```sh

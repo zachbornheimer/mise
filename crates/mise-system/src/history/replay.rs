@@ -106,6 +106,43 @@ struct Target {
     paths: Vec<PathBuf>,
 }
 
+/// A discarded machine indexes only recent checkpoints. Adds the older commit
+/// a `commit:<sha>` reference names, as the oldest entry, so it still resolves.
+fn index_older_commit(reference: &str) -> Result<()> {
+    let Some(spec) = reference.strip_prefix("commit:") else {
+        return Ok(());
+    };
+    if !crate::history::store::is_ephemeral() {
+        return Ok(());
+    }
+    let store = crate::history::checkpoint::Store::open()?;
+    let _lock = store.lock()?;
+    let Some(repo) = store.repo() else {
+        return Ok(());
+    };
+    let Some(commit) = repo.commit_named(spec)? else {
+        return Ok(());
+    };
+    let mut index = crate::history::store::load_index_in(store.state_dir())?;
+    if index.entries.iter().any(|entry| entry.commit == commit) {
+        return Ok(());
+    }
+    let checkpoint = repo.read_meta(&commit)?;
+    crate::history::store::write_meta_cache_in(store.state_dir(), &checkpoint)?;
+    let id = index.next_id.max(1);
+    index.next_id = id + 1;
+    index.entries.insert(
+        0,
+        crate::history::store::IndexEntry {
+            id,
+            uuid: checkpoint.uuid,
+            commit,
+            created_at: checkpoint.created_at,
+            trigger: checkpoint.trigger,
+        },
+    );
+    crate::history::store::write_index_in(store.state_dir(), &index)
+}
 pub async fn rollback(req: RollbackRequest) -> Result<()> {
     ensure_enabled()?;
     if req.all && !req.paths.is_empty() {
@@ -118,6 +155,9 @@ pub async fn rollback(req: RollbackRequest) -> Result<()> {
     }
     if req.to.is_none() && req.all {
         bail!("`--all` needs `--to <ref>`");
+    }
+    if let Some(reference) = &req.to {
+        index_older_commit(reference)?;
     }
     let (store, tracked, entries) = crate::history::open().await?;
     // A rollback writes and removes live files, so it does not run on a
