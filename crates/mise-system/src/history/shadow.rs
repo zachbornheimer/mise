@@ -280,6 +280,19 @@ fn sweep_scratch_indexes(dir: &Path) {
 
 /// Keep content fingerprints useful for cache lookup without publishing a
 /// dictionary-testable hash of a secret in the disposable cache.
+/// Whether only the owner can read `path`, as a file [`tempfile`] created would be.
+fn is_owner_only(path: &Path) -> Result<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        Ok(std::fs::metadata(path)?.permissions().mode() & 0o077 == 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(true)
+    }
+}
 fn encryption_cache_key(dir: &Path) -> Result<[u8; 32]> {
     use std::io::Write;
 
@@ -488,9 +501,10 @@ impl HistoryRepo {
         let scheme = mise_util::hash::hash_sha256_to_str(&normalized.join("\n"));
         let cache_path = self.dir().parent().unwrap().join("index/encryption.json");
         let cache_key = encryption_cache_key(self.dir().parent().unwrap())?;
-        let mut cache: BTreeMap<String, EncryptionCacheEntry> = std::fs::read(&cache_path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        let stored = std::fs::read(&cache_path).ok();
+        let mut cache: BTreeMap<String, EncryptionCacheEntry> = stored
+            .as_deref()
+            .and_then(|bytes| serde_json::from_slice(bytes).ok())
             .unwrap_or_default();
         let head = self.ref_oid(Self::HISTORY_REF)?;
         let mut roots = walk.roots.clone();
@@ -645,13 +659,20 @@ impl HistoryRepo {
                 bytes: root.bytes,
             })
             .collect();
-        super::store::create_private_dir(cache_path.parent().unwrap())?;
-        // NamedTempFile starts private, including when replacing an older cache
-        // with broader permissions. Never expose fingerprints during the write.
-        let mut temporary = tempfile::NamedTempFile::new_in(cache_path.parent().unwrap())?;
-        serde_json::to_writer(temporary.as_file_mut(), &cache)?;
-        temporary.as_file().sync_all()?;
-        mise_util::file::persist_atomic(temporary, &cache_path)?;
+        // Every status report captures, and the cache grows with the tracked
+        // files: rewrite it only when its bytes or its privacy would change.
+        let encoded = serde_json::to_vec(&cache)?;
+        if stored.as_deref() != Some(encoded.as_slice()) || !is_owner_only(&cache_path)? {
+            use std::io::Write;
+            super::store::create_private_dir(cache_path.parent().unwrap())?;
+            // NamedTempFile starts private, including when replacing an older
+            // cache with broader permissions. Never expose fingerprints during
+            // the write.
+            let mut temporary = tempfile::NamedTempFile::new_in(cache_path.parent().unwrap())?;
+            temporary.write_all(&encoded)?;
+            temporary.as_file().sync_all()?;
+            mise_util::file::persist_atomic(temporary, &cache_path)?;
+        }
         Ok(captured)
     }
 
@@ -3659,6 +3680,49 @@ mod tests {
             .unwrap();
         assert!(repo.cat_object(&plaintext_oid).is_err());
         assert!(repo.capture_tracked(&walk, &[], false).is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_unchanged_encryption_cache_is_left_alone() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if mise_util::git::plumbing_binary().is_none() {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let path = home.join("secret");
+        std::fs::write(&path, b"one").unwrap();
+        let repo = repo(tmp.path());
+        let recipients = vec![age::pq::Identity::generate().to_public().to_string()];
+        let mut walk = super::super::tracked::Walk {
+            roots: vec![root("home", &home, &["secret"])],
+            ..Default::default()
+        };
+        let mut policy = crate::files::FilePolicy::for_mode(crate::files::FileMode::Track);
+        policy.encrypt = true;
+        walk.files.insert(path.clone(), (0, policy));
+        let cache_path = repo.dir().parent().unwrap().join("index/encryption.json");
+        let cache = || std::fs::metadata(&cache_path).unwrap();
+
+        repo.capture_tracked(&walk, &recipients, false).unwrap();
+        let written = cache().ino();
+        repo.capture_tracked(&walk, &recipients, false).unwrap();
+        assert_eq!(cache().ino(), written, "an unchanged cache was replaced");
+
+        std::fs::set_permissions(&cache_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        repo.capture_tracked(&walk, &recipients, false).unwrap();
+        assert_eq!(cache().permissions().mode() & 0o777, 0o600);
+
+        let private = cache().ino();
+        std::fs::write(&path, b"two, changed").unwrap();
+        repo.capture_tracked(&walk, &recipients, false).unwrap();
+        assert_ne!(
+            cache().ino(),
+            private,
+            "a changed file must update the cache"
+        );
     }
 
     #[test]
