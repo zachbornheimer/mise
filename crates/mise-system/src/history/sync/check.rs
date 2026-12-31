@@ -78,11 +78,13 @@ pub(super) fn verify(
                 .stdin(std::process::Stdio::null())
                 .output()?;
             if !output.status.success() {
+                // linters and type checkers report on either stream
+                let report = [output.stdout, output.stderr].concat();
                 failures.push(format!(
                     "{} fails `{command}` ({}):\n{}",
                     change.path,
                     output.status,
-                    String::from_utf8_lossy(&output.stderr).trim()
+                    String::from_utf8_lossy(&report).trim()
                 ));
             }
         }
@@ -137,7 +139,7 @@ mod tests {
         };
         let checks: IndexMap<String, String> = [(
             "~/**/*.ts".to_string(),
-            r#"! grep -q TWICE "$MISE_CHECK_FILE" || { echo declared twice >&2; false; }"#
+            r#"! grep -q TWICE "$MISE_CHECK_FILE" || { echo declared twice >&2; printf 'on %s\n' stdout; false; }"#
                 .to_string(),
         )]
         .into();
@@ -149,6 +151,8 @@ mod tests {
             .to_string();
         assert!(error.contains("transcript.ts"), "{error}");
         assert!(error.contains("declared twice"), "{error}");
+        // many linters and type checkers report on stdout
+        assert!(error.contains("on stdout"), "{error}");
         // a first publication has no upstream and checks every file
         assert!(verify(&repo, None, &broken, &checks).is_err());
 

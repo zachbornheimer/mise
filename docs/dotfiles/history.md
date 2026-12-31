@@ -431,7 +431,7 @@ Before `mise dot sync` publishes, it runs each matching command on every file
 that publication would change. `$MISE_CHECK_FILE` names a temporary copy of the
 version to be published, decrypted if the file is encrypted, with the same file
 name. If a command fails, nothing is published and the sync reports the file and
-the command's error output. Fix the file, then sync again. mise reads these
+the command's output. Fix the file, then sync again. mise reads these
 commands from your system and global config only.
 ## After your home directory moves {#rehome}
 
