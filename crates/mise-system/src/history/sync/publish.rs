@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use super::graph::Heads;
 use super::network::{PushOutcome, Remote};
 use crate::history::shadow::HistoryRepo;
+use crate::history::store::Trigger;
 
 /// Reconciliation and complete live application must precede publication.
 /// A merge that still changes this machine's saved tree needs another pull.
@@ -121,32 +122,33 @@ fn audit(
     Ok(())
 }
 
-/// Whether publication would add any saved file the origin does not already
-/// hold. A local commit whose tree equals one of its parents changed no file
-/// (including a merge that only adopts one side), so a chain of such commits
-/// ending at the origin's tree has nothing new to publish.
+/// Whether publication would add anything the origin should receive. A chain
+/// of local bookkeeping commits ending at the origin's tree adds nothing.
 fn publication_adds_a_change(repo: &HistoryRepo, local: &str, remote: &str) -> Result<bool> {
-    let tree = repo.output_tree_of(local)?;
-    if tree != repo.output_tree_of(remote)? {
+    if repo.output_tree_of(local)? != repo.output_tree_of(remote)? {
         return Ok(true);
     }
     for commit in repo.rev_list_after(local, remote)? {
-        let commit_tree = repo.output_tree_of(&commit)?;
-        let mut matches_parent = false;
-        for parent in repo.parents_of(&commit)? {
-            if repo.output_tree_of(&parent)? == commit_tree {
-                matches_parent = true;
-                break;
-            }
-        }
-        if !matches_parent {
+        if !is_bookkeeping(repo, &commit)? {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-/// The newest local commit after `remote` that changes the saved tree or
+/// A commit that changed no file against one of its parents (including a merge
+/// that only adopts one side). An agent's save is never bookkeeping: it records
+/// who did the work, and its caller waits for that record to be published.
+fn is_bookkeeping(repo: &HistoryRepo, commit: &str) -> Result<bool> {
+    let tree = repo.output_tree_of(commit)?;
+    for parent in repo.parents_of(commit)? {
+        if repo.output_tree_of(&parent)? == tree {
+            return Ok(repo.read_meta(commit)?.trigger != Trigger::Agent);
+        }
+    }
+    Ok(false)
+}
+/// The newest local commit after `remote` that is not bookkeeping or
 /// carries a merge. Commits after it are single-parent checkpoints whose tree
 /// matches their parent, so the origin already holds their bytes. `None` means
 /// every local commit after `remote` is one of those checkpoints.
@@ -154,14 +156,10 @@ fn publishable_tip(repo: &HistoryRepo, local: &str, remote: &str) -> Result<Opti
     let mut cursor = local.to_string();
     while cursor != remote {
         let parents = repo.parents_of(&cursor)?;
-        if parents.len() != 1 {
+        if parents.len() != 1 || !is_bookkeeping(repo, &cursor)? {
             return Ok(Some(cursor));
         }
-        let parent = &parents[0];
-        if repo.output_tree_of(&cursor)? != repo.output_tree_of(parent)? {
-            return Ok(Some(cursor));
-        }
-        cursor = parent.clone();
+        cursor = parents[0].clone();
     }
     Ok(None)
 }

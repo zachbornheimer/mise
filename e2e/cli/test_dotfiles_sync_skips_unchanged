@@ -81,3 +81,9 @@ assert "cat ~/.native" $'line one A\nline two\nline three\nline four\nline five\
 assert "cat $second/.native" $'line one A\nline two\nline three\nline four\nline five\nline six B'
 assert_succeed 'mise bootstrap dotfiles sync'
 assert "git --git-dir=$origin rev-parse main" "$merged"
+
+# An agent save records who did the work, so it publishes even when the content
+# is already on the origin; dev-profile-dot-save-turn fails without a publish.
+assert_succeed 'mise bootstrap dotfiles save --trigger agent --task T-1 --description "agent: T-1"'
+assert_succeed 'mise bootstrap dotfiles sync'
+assert_succeed "git --git-dir=$origin log -1 --format=%B main | grep -q '\"trigger\":\"agent\"'"
