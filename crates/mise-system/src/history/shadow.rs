@@ -1611,6 +1611,17 @@ impl HistoryRepo {
     /// the repository for each walk so objects and refs written by Git are
     /// always visible.
     pub(crate) fn history_messages(&self) -> Result<Vec<(String, String)>> {
+        Ok(self
+            .history_messages_with_times()?
+            .into_iter()
+            .map(|(commit, message, _)| (commit, message))
+            .collect())
+    }
+
+    /// Every commit, message and commit timestamp in ordinary ancestry,
+    /// newest first. A cold index builds its rows from this walk alone,
+    /// without reading each commit's tree.
+    pub(crate) fn history_messages_with_times(&self) -> Result<Vec<(String, String, String)>> {
         let repo = self.gix()?;
         let Some(mut head) = repo.try_find_reference(Self::HISTORY_REF)? else {
             return Ok(vec![]);
@@ -1619,7 +1630,10 @@ impl HistoryRepo {
         Self::messages_from(&repo, head)
     }
 
-    fn messages_from(repo: &gix::Repository, head: gix::ObjectId) -> Result<Vec<(String, String)>> {
+    fn messages_from(
+        repo: &gix::Repository,
+        head: gix::ObjectId,
+    ) -> Result<Vec<(String, String, String)>> {
         let commits = gix::traverse::commit::topo::Builder::new(repo)
             .with_tips([head])
             .sorting(gix::traverse::commit::topo::Sorting::TopoOrder)
@@ -1630,9 +1644,48 @@ impl HistoryRepo {
             let object = repo.find_commit(commit.id)?;
             let message = object.message_raw()?;
             let message = String::from_utf8_lossy(message.as_ref()).trim().to_string();
-            messages.push((commit.id.to_string(), message));
+            let created_at = object
+                .time()?
+                .format(gix::date::time::format::ISO8601_STRICT)?;
+            messages.push((commit.id.to_string(), message, created_at));
         }
         Ok(messages)
+    }
+
+    /// The trigger a commit message records, or the default an older commit
+    /// without a trailer carries.
+    pub(crate) fn trigger_from_message(
+        commit: &str,
+        message: &str,
+    ) -> Result<super::store::Trigger> {
+        match message
+            .lines()
+            .rev()
+            .find_map(|line| line.strip_prefix(Self::RECORD_TRAILER))
+        {
+            Some(trailer) => {
+                let metadata: super::store::CommitRecord = serde_json::from_str(trailer)
+                    .wrap_err_with(|| format!("reading history metadata for {commit}"))?;
+                Ok(metadata.trigger)
+            }
+            None => Ok(super::store::Trigger::Edit),
+        }
+    }
+
+    /// The index row facts a commit contributes: its time and trigger. A
+    /// cold index reads these without resolving the commit's tree.
+    pub(crate) fn row_facts_in(
+        repo: &gix::Repository,
+        commit: &str,
+        message: &str,
+    ) -> Result<(String, super::store::Trigger)> {
+        let id = gix::ObjectId::from_hex(commit.as_bytes())?;
+        let object = repo.find_commit(id)?;
+        let created_at = object
+            .time()?
+            .format(gix::date::time::format::ISO8601_STRICT)?;
+        let trigger = Self::trigger_from_message(commit, message)?;
+        Ok((created_at, trigger))
     }
 
     /// This repository through gix, for reads that would otherwise start a
@@ -1694,6 +1747,86 @@ impl HistoryRepo {
             }
         }
         Ok(())
+    }
+
+    /// The annotation map a full rebuild applies, in the same order.
+    fn annotation_map_in(&self, repo: &gix::Repository) -> Result<super::store::AnnotationMap> {
+        let mut annotations = super::store::AnnotationMap::new();
+        let published: BTreeSet<String>;
+        let messages = match repo.try_find_reference(Self::HISTORY_REF)? {
+            Some(mut head) => {
+                let head = head.peel_to_id()?.detach();
+                let messages = Self::messages_from(repo, head)?;
+                published = messages
+                    .iter()
+                    .map(|(commit, _, _)| commit.clone())
+                    .collect();
+                Some(messages)
+            }
+            None => {
+                published = BTreeSet::new();
+                None
+            }
+        };
+        let recovery: Vec<_> = self
+            .recovery_commits()?
+            .into_iter()
+            .filter(|(commit, _)| !published.contains(commit))
+            .collect();
+        let published = messages
+            .into_iter()
+            .flatten()
+            .rev()
+            .map(|(commit, message, _)| (commit, message));
+        for (_, message) in recovery.into_iter().chain(published) {
+            if let Some((target, annotation)) = Self::annotation_from_message(&message)? {
+                annotations.entry(target).or_default().push(annotation);
+            }
+        }
+        Ok(annotations)
+    }
+
+    /// The annotations that apply to one commit, from the cached map or by
+    /// building and caching the full map once.
+    fn annotations_for_lazy(
+        &self,
+        state_dir: &Path,
+        repo: &gix::Repository,
+        target: &str,
+    ) -> Result<Vec<super::store::Annotation>> {
+        if let Some(annotations) = super::store::read_annotations_in(state_dir)? {
+            return Ok(annotations.get(target).cloned().unwrap_or_default());
+        }
+        let annotations = self.annotation_map_in(repo)?;
+        let for_target = annotations.get(target).cloned().unwrap_or_default();
+        super::store::write_annotations_in(state_dir, &annotations)?;
+        Ok(for_target)
+    }
+
+    /// Derives one checkpoint record directly from Git, with annotations
+    /// applied, and caches both derived records. `None` when the commit is not
+    /// in this repository.
+    pub(crate) fn derive_checkpoint_in(
+        &self,
+        state_dir: &Path,
+        target: &str,
+    ) -> Result<Option<Checkpoint>> {
+        let repo = self.gix()?;
+        let Ok(id) = gix::ObjectId::from_hex(target.as_bytes()) else {
+            return Ok(None);
+        };
+        if repo.try_find_object(id)?.is_none() {
+            return Ok(None);
+        }
+        let mut manifests = ManifestCache::default();
+        let base = Self::read_meta_reusing(&repo, &mut manifests, target)?;
+        let mut checkpoint = base.clone();
+        for annotation in self.annotations_for_lazy(state_dir, &repo, target)? {
+            annotation.apply_to(&mut checkpoint);
+        }
+        super::store::write_commit_meta_cache_in(state_dir, target, &base)?;
+        super::store::write_meta_cache_in(state_dir, &checkpoint)?;
+        Ok(Some(checkpoint))
     }
 
     pub(crate) fn read_meta(&self, commit: &str) -> Result<Checkpoint> {

@@ -969,7 +969,38 @@ pub(crate) fn clear_meta_caches_in(state_dir: &Path) -> Result<()> {
                 .wrap_err_with(|| format!("clearing {}", display_path(&dir)))?;
         }
     }
+    let annotations = annotations_path_in(state_dir);
+    match std::fs::remove_file(&annotations) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+            return Err(err).wrap_err_with(|| format!("clearing {}", display_path(&annotations)));
+        }
+        _ => {}
+    }
     ensure_store_dir_in(state_dir)
+}
+
+/// Whether any derived record is cached. A cold rebuild writes only the
+/// newest checkpoint's records, so records already present mean a rebuild
+/// must re-derive the rest as it did before.
+pub(crate) fn has_cached_records_in(state_dir: &Path) -> Result<bool> {
+    for dir in [
+        meta_cache_dir_in(state_dir),
+        commit_meta_cache_dir_in(state_dir),
+    ] {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => {
+                return Err(err).wrap_err_with(|| format!("reading {}", display_path(&dir)));
+            }
+        };
+        for entry in entries {
+            if entry?.file_type()?.is_file() {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 pub(crate) fn write_index_in(state_dir: &Path, index: &Index) -> Result<()> {
@@ -1010,6 +1041,29 @@ impl Annotation {
     }
 }
 
+pub(crate) type AnnotationMap = BTreeMap<String, Vec<Annotation>>;
+
+fn annotations_path_in(state_dir: &Path) -> PathBuf {
+    index_dir_in(state_dir).join("annotations.json")
+}
+
+/// The annotation map a rebuild applies, cached beside the index so a lazy
+/// reader derives one checkpoint without walking the history for annotations.
+pub(crate) fn read_annotations_in(state_dir: &Path) -> Result<Option<AnnotationMap>> {
+    let path = annotations_path_in(state_dir);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let Ok(text) = file::read_to_string(&path) else {
+        return Ok(None);
+    };
+    Ok(serde_json::from_str(&text).ok())
+}
+
+pub(crate) fn write_annotations_in(state_dir: &Path, annotations: &AnnotationMap) -> Result<()> {
+    write_json(&annotations_path_in(state_dir), annotations)
+}
+
 pub(crate) fn meta_cache_path_in(state_dir: &Path, uuid: &str) -> PathBuf {
     meta_cache_dir_in(state_dir).join(format!("{uuid}.json"))
 }
@@ -1019,7 +1073,8 @@ pub(crate) fn write_meta_cache_in(state_dir: &Path, checkpoint: &Checkpoint) -> 
     write_json_text_after(&path, checkpoint, cache_encoding(), true, true, || Ok(())).map(|_| ())
 }
 
-pub(crate) fn read_meta_cache_in(state_dir: &Path, uuid: &str) -> Result<Option<Checkpoint>> {
+/// Reads the cached record without deriving it from Git.
+pub(crate) fn read_meta_cache_file_in(state_dir: &Path, uuid: &str) -> Result<Option<Checkpoint>> {
     let path = meta_cache_path_in(state_dir, uuid);
     if !path.exists() {
         return Ok(None);
@@ -1028,6 +1083,22 @@ pub(crate) fn read_meta_cache_in(state_dir: &Path, uuid: &str) -> Result<Option<
     let checkpoint =
         serde_json::from_str(&text).wrap_err_with(|| format!("reading {}", display_path(&path)))?;
     Ok(Some(checkpoint))
+}
+
+/// Reads a checkpoint record, deriving it from Git when the cache does not
+/// hold it yet. A cold index writes only the newest record; every older one
+/// is materialized here the first time a reader asks for it.
+pub(crate) fn read_meta_cache_in(state_dir: &Path, uuid: &str) -> Result<Option<Checkpoint>> {
+    if let Some(checkpoint) = read_meta_cache_file_in(state_dir, uuid)? {
+        return Ok(Some(checkpoint));
+    }
+    if !repo_dir_in(state_dir).is_dir() {
+        return Ok(None);
+    }
+    let Some(repo) = super::shadow::HistoryRepo::open_existing_in(state_dir)? else {
+        return Ok(None);
+    };
+    repo.derive_checkpoint_in(state_dir, uuid)
 }
 
 const COMMIT_META_CACHE_VERSION: u32 = 1;
@@ -1156,6 +1227,23 @@ fn commit_meta_cache(commit: &str, checkpoint: &Checkpoint) -> CommitMetaCache {
         commit: commit.to_string(),
         checkpoint: checkpoint.clone(),
     }
+}
+
+pub(crate) fn write_commit_meta_cache_in(
+    state_dir: &Path,
+    commit: &str,
+    checkpoint: &Checkpoint,
+) -> Result<()> {
+    let path = commit_meta_cache_path_in(state_dir, commit);
+    write_json_text_after(
+        &path,
+        &commit_meta_cache(commit, checkpoint),
+        cache_encoding(),
+        true,
+        true,
+        || Ok(()),
+    )
+    .map(|_| ())
 }
 
 pub(crate) fn pending_path_in(state_dir: &Path, uuid: &str) -> PathBuf {
@@ -1364,15 +1452,16 @@ impl StatusSummary {
 /// history to compare the working tree with one snapshot.
 pub fn status_summary_in(state_dir: &Path) -> Result<StatusSummary> {
     let mut index = load_index_in(state_dir)?;
+    let mut repo = None;
     index.entries.retain(|line| {
-        let cached = meta_cache_path_in(state_dir, &line.uuid).exists();
-        if !cached {
+        let available = record_available_in(state_dir, &mut repo, line);
+        if !available {
             warn!(
                 "history: checkpoint {} ({}) has no cached record; run any history command with a usable git to rebuild the index",
                 line.id, line.uuid
             );
         }
-        cached
+        available
     });
     let mut latest = None;
     let mut snapshot = None;
@@ -1414,15 +1503,45 @@ pub(crate) fn list_in(state_dir: &Path) -> Result<Vec<Entry>> {
 /// The [`Store`] type belongs to [`super::checkpoint`]; these reads live here
 /// because they are the same on-disk read [`list_in`] performs, one index
 /// line at a time, and the index is owned by this module.
-/// Whether one index line's record is on disk.
+/// Whether one index line's record can be produced, from the cache or from
+/// Git. A cold index leaves older records uncached until they are read, so a
+/// selection counts a checkpoint Git can still derive.
+fn record_available_in(
+    state_dir: &Path,
+    repo: &mut Option<gix::Repository>,
+    line: &IndexEntry,
+) -> bool {
+    if meta_cache_path_in(state_dir, &line.uuid).exists() {
+        return true;
+    }
+    if repo.is_none() {
+        let dir = repo_dir_in(state_dir);
+        if dir.is_dir() {
+            *repo = gix::open_opts(dir.as_path(), gix::open::Options::isolated()).ok();
+        }
+    }
+    let Some(repo) = repo.as_ref() else {
+        return false;
+    };
+    let Ok(id) = gix::ObjectId::from_hex(line.commit.as_bytes()) else {
+        return false;
+    };
+    repo.try_find_object(id).ok().flatten().is_some()
+}
+
+/// Whether one index line's record is on disk or derivable from Git.
 ///
 /// This is the visibility a listing has, answered without parsing the record:
-/// [`list_in`] drops a checkpoint whose cached record is missing, and a
+/// [`list_in`] drops a checkpoint whose record cannot be produced, and a
 /// selection must count the same checkpoints, or `latest` would name one no
 /// command can show. A record that disappears between this check and the read
 /// is still a refusal, never a silent substitute.
-fn record_exists_in(state_dir: &Path, line: &IndexEntry) -> bool {
-    meta_cache_path_in(state_dir, &line.uuid).exists()
+fn record_exists_in(
+    state_dir: &Path,
+    repo: &mut Option<gix::Repository>,
+    line: &IndexEntry,
+) -> bool {
+    record_available_in(state_dir, repo, line)
 }
 
 impl Store {
@@ -1431,10 +1550,11 @@ impl Store {
     /// names its checkpoint and costs none of its payload.
     pub(crate) fn handles(&self) -> Result<Vec<IndexEntry>> {
         let state_dir = self.state_dir();
+        let mut repo = None;
         Ok(load_index_in(state_dir)?
             .entries
             .into_iter()
-            .filter(|line| record_exists_in(state_dir, line))
+            .filter(|line| record_exists_in(state_dir, &mut repo, line))
             .collect())
     }
 
@@ -1462,13 +1582,14 @@ impl Store {
 }
 
 /// How many checkpoints [`list_in`] would return, without parsing any record:
-/// an indexed checkpoint whose record is missing is not listed, so it is not
-/// counted either.
+/// an indexed checkpoint whose record is missing and cannot be derived from
+/// Git is not listed, so it is not counted either.
 pub(crate) fn count_in(state_dir: &Path) -> Result<usize> {
+    let mut repo = None;
     Ok(load_index_in(state_dir)?
         .entries
         .iter()
-        .filter(|line| meta_cache_path_in(state_dir, &line.uuid).exists())
+        .filter(|line| record_available_in(state_dir, &mut repo, line))
         .count())
 }
 

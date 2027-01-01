@@ -1428,6 +1428,21 @@ impl Store {
             return store::load_index_in(&self.state_dir);
         };
         let mut existing = store::load_index_in(&self.state_dir)?;
+        // A cold index has not materialized its history's records yet: a fresh
+        // store with none, or an index whose entries are still missing cached
+        // records. Keep building it lazily so an adoption's later captures do
+        // not replay every commit's tree.
+        let warm = if existing.entries.is_empty() {
+            store::has_cached_records_in(&self.state_dir)?
+        } else {
+            existing
+                .entries
+                .iter()
+                .all(|entry| store::meta_cache_path_in(&self.state_dir, &entry.uuid).exists())
+        };
+        if !warm {
+            return self.rebuild_cold_index_locked(repo, existing);
+        }
         // The index's entries carry metadata localized to the context that
         // derived it, so an index from another HOME or configuration must be
         // replayed, not extended. The newest baseline's view must also still
@@ -1494,6 +1509,7 @@ impl Store {
                     .push(annotation.clone());
             }
         }
+        store::write_annotations_in(&self.state_dir, &annotations)?;
         let gix = repo.gix()?;
         let mut caches = store::CacheBatch::new(&self.state_dir, self.durability);
         // one resolution per distinct manifest: a rebuild visits thousands of
@@ -1526,7 +1542,8 @@ impl Store {
             // the manifest does not enroll; the local record still can
             // reading the manifest dominated a full rebuild; only a mode the
             // commit lacks needs it
-            if let Some(previous) = store::read_meta_cache_in(&self.state_dir, &checkpoint.uuid)?
+            if let Some(previous) =
+                store::read_meta_cache_file_in(&self.state_dir, &checkpoint.uuid)?
                 && !previous
                     .tree
                     .modes
@@ -1565,6 +1582,142 @@ impl Store {
         Ok(index)
     }
 
+    /// Builds a cold index from commit rows alone. Only the newest checkpoint's
+    /// record is materialized; older records are derived from Git when first
+    /// read and cached then.
+    fn rebuild_cold_index_locked(
+        &self,
+        repo: &HistoryRepo,
+        existing: store::Index,
+    ) -> Result<Index> {
+        let gix = repo.gix()?;
+        let messages = repo.history_messages_with_times()?;
+        // A fresh adoption's protective snapshot is not an ancestor of the
+        // published history. Recovery tips come first and published history
+        // last, exactly as a full rebuild orders them.
+        let published: BTreeSet<String> = messages
+            .iter()
+            .map(|(commit, _, _)| commit.clone())
+            .collect();
+        let mut recovery = Vec::new();
+        for (commit, message) in repo.recovery_commits()? {
+            if published.contains(&commit) {
+                continue;
+            }
+            let (created_at, trigger) = HistoryRepo::row_facts_in(&gix, &commit, &message)?;
+            recovery.push((commit, message, created_at, trigger));
+        }
+        let mut annotations: BTreeMap<String, Vec<Annotation>> = BTreeMap::new();
+        let mut annotation_commits = BTreeSet::new();
+        for (commit, message, _, _) in &recovery {
+            if let Some((target, annotation)) = HistoryRepo::annotation_from_message(message)? {
+                annotations.entry(target).or_default().push(annotation);
+                annotation_commits.insert(commit.clone());
+            }
+        }
+        for (commit, message, _) in messages.iter().rev() {
+            if let Some((target, annotation)) = HistoryRepo::annotation_from_message(message)? {
+                annotations.entry(target).or_default().push(annotation);
+                annotation_commits.insert(commit.clone());
+            }
+        }
+        let mut next_id = existing.next_id.max(1);
+        let mut retained_ids: BTreeMap<&str, u64> = BTreeMap::new();
+        for entry in &existing.entries {
+            retained_ids.entry(entry.uuid.as_str()).or_insert(entry.id);
+        }
+        let mut rows = Vec::with_capacity(messages.len() + recovery.len());
+        for (commit, _message, created_at, trigger) in recovery {
+            if annotation_commits.contains(&commit) {
+                continue;
+            }
+            let id = match retained_ids.get(commit.as_str()) {
+                Some(id) => *id,
+                None => {
+                    let id = next_id;
+                    next_id += 1;
+                    id
+                }
+            };
+            rows.push(IndexEntry {
+                id,
+                uuid: commit.clone(),
+                commit,
+                created_at,
+                trigger,
+            });
+        }
+        for (commit, message, created_at) in messages.iter().rev() {
+            if annotation_commits.contains(commit) {
+                continue;
+            }
+            let trigger = HistoryRepo::trigger_from_message(commit, message)?;
+            let id = match retained_ids.get(commit.as_str()) {
+                Some(id) => *id,
+                None => {
+                    let id = next_id;
+                    next_id += 1;
+                    id
+                }
+            };
+            rows.push(IndexEntry {
+                id,
+                uuid: commit.clone(),
+                commit: commit.clone(),
+                created_at: created_at.clone(),
+                trigger,
+            });
+        }
+        let mut index = Index {
+            next_id,
+            entries: rows,
+        };
+        index.next_id = next_id.max(index.entries.iter().map(|e| e.id + 1).max().unwrap_or(1));
+        let mut caches = store::CacheBatch::new(&self.state_dir, self.durability);
+        if let Some(last) = index.entries.last() {
+            let mut manifests = shadow::ManifestCache::default();
+            let mut checkpoint = held(
+                match store::read_meta_cache_file_in(&self.state_dir, &last.uuid)? {
+                    Some(checkpoint) => checkpoint,
+                    None => {
+                        match store::read_commit_meta_cache_in(&self.state_dir, &last.commit)? {
+                            Some(checkpoint) => checkpoint,
+                            None => {
+                                let checkpoint = HistoryRepo::read_meta_reusing(
+                                    &gix,
+                                    &mut manifests,
+                                    &last.commit,
+                                )?;
+                                caches.write_commit_meta(&last.commit, &checkpoint)?;
+                                checkpoint
+                            }
+                        }
+                    }
+                },
+            );
+            if let Some(previous) =
+                store::read_meta_cache_file_in(&self.state_dir, &checkpoint.uuid)?
+                && !previous
+                    .tree
+                    .modes
+                    .keys()
+                    .all(|display| checkpoint.tree.modes.contains_key(display))
+            {
+                retain_unenrolled_modes(&mut checkpoint, &previous.tree.modes, repo, &last.commit)?;
+            }
+            if let Some(found) = annotations.get(&last.commit) {
+                for annotation in found {
+                    annotation.apply_to(&mut checkpoint);
+                }
+            }
+            caches.write_meta(&checkpoint)?;
+        }
+        store::write_annotations_in(&self.state_dir, &annotations)?;
+        caches.finish(&index)?;
+        store::write_index_context_in(&self.state_dir)?;
+        Ok(index)
+    }
+
     /// Extends an index that already covers `last` with only the commits above
     /// it. Existing checkpoint ids are kept; new checkpoints and annotations
     /// apply in ancestry order, as a full rebuild would have ordered them.
@@ -1586,6 +1739,17 @@ impl Store {
                     .push(annotation.clone());
             }
             parsed.push((commit, annotation));
+        }
+        if !annotations.is_empty()
+            && let Some(mut known) = store::read_annotations_in(&self.state_dir)?
+        {
+            for (target, found) in &annotations {
+                known
+                    .entry(target.clone())
+                    .or_default()
+                    .extend(found.iter().cloned());
+            }
+            store::write_annotations_in(&self.state_dir, &known)?;
         }
         let mut caches = store::CacheBatch::new(&self.state_dir, self.durability);
         // An annotation names a checkpoint that may already be indexed: its
@@ -2837,12 +3001,14 @@ mod tests {
         }
 
         shadow::reset_read_meta_calls();
-        let first = store.rebuild_index()?;
+        let existing = store::load_index_in(temp.path())?;
+        let first = store.rebuild_full_index_locked(repo, existing)?;
         assert_eq!(first.entries.len(), 8);
         assert_eq!(shadow::read_meta_calls(), 8);
 
         shadow::reset_read_meta_calls();
-        let second = store.rebuild_index()?;
+        let existing = store::load_index_in(temp.path())?;
+        let second = store.rebuild_full_index_locked(repo, existing)?;
         assert_eq!(second.entries.len(), 8);
         assert_eq!(shadow::read_meta_calls(), 0);
 
@@ -2972,7 +3138,8 @@ mod tests {
         crate::history::tracked::reset_ownership_searches();
         shadow::reset_manifest_resolutions();
         shadow::reset_read_meta_calls();
-        let index = store.rebuild_index()?;
+        let existing = store::load_index_in(temp.path())?;
+        let index = store.rebuild_full_index_locked(repo, existing)?;
 
         // two manifests across five checkpoints
         assert_eq!(index.entries.len(), 5);
@@ -3057,7 +3224,8 @@ mod tests {
         let commits = write_history(&repo, &trees)?;
 
         shadow::reset_manifest_resolutions();
-        store.rebuild_index()?;
+        let existing = store::load_index_in(temp.path())?;
+        store.rebuild_full_index_locked(repo, existing)?;
         let rebuild_resolutions = shadow::manifest_resolutions();
         let entries = store.list()?;
         assert_eq!(entries.len(), commits.len());

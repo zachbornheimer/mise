@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# A cold adopted history builds its index rows without materializing every
+# checkpoint: only the newest checkpoint's records are written, older records
+# are derived from Git when first read, and the assigned ids equal a full
+# rebuild's.
+require_cmd git
+export MISE_HISTORY_NOTIFY=false
+
+origin="$PWD/lazy-origin.git"
+git init -q --bare -b main "$origin"
+
+printf 'seed-0\n' >~/.lazy-file
+assert_succeed "mise bootstrap dotfiles track ~/.lazy-file"
+for i in $(seq 1 11); do
+  printf 'seed-%s\n' "$i" >~/.lazy-file
+  assert_succeed "mise bootstrap dotfiles save --description \"seed $i\""
+done
+assert_succeed "mise dot origin set file://$origin --sync manual --yes"
+assert_succeed "mise dot sync"
+oldest=$(git --git-dir="$origin" rev-list --reverse main | head -1)
+oldest_content=$(git --git-dir="$origin" show "$oldest:home/.lazy-file")
+origin_commits=$(git --git-dir="$origin" rev-list --count main)
+assert "test \"$origin_commits\" -ge 12 && echo enough" enough
+
+# a machine with its own home, configuration, and history store
+machine() {
+  local home="$1"
+  shift
+  (
+    cd "$home" || exit
+    env HOME="$home" XDG_CONFIG_HOME="$home/.config" MISE_CONFIG_DIR="$home/.config/mise" \
+      MISE_STATE_DIR="$home/.local/state/mise" MISE_DATA_DIR="$home/.local/share/mise" \
+      MISE_CACHE_DIR="$home/.cache/mise" MISE_TRUSTED_CONFIG_PATHS="$home" mise "$@"
+  )
+}
+export -f machine
+
+b="$(dirname "$HOME")/lazy-b"
+mkdir -p "$b/.config/mise"
+cat >"$b/.config/mise/config.toml" <<'TOML'
+[dotfiles]
+"~/.lazy-file" = { mode = "track" }
+TOML
+# A fresh machine with a local file exercises the protective save that adopts
+# the repository's history before taking its version of the file.
+printf 'local-before-adopt\n' >"$b/.lazy-file"
+assert_succeed "machine $b bootstrap --adopt file://$origin --take-remote-all --yes --only dotfiles"
+
+b_state="$b/.local/state/mise"
+b_index="$b_state/history/index/checkpoints.json"
+b_records() {
+  find "$b_state/history/index/meta" "$b_state/history/index/commits" -type f 2>/dev/null | wc -l | tr -d ' '
+}
+entries=$(jq '.entries | length' "$b_index")
+assert "test \"$entries\" -ge 12 && echo adopted" adopted
+# One pair of records per adopted commit would be at least 24; a lazy cold
+# index writes only the newest checkpoint's records plus what adopt records.
+records=$(b_records)
+assert "test \"$records\" -le 8 && echo bounded" bounded
+
+# Showing an old checkpoint on the lazy index derives its record from Git.
+old_id=$(jq -r --arg commit "$oldest" '.entries[] | select(.commit == $commit) | .id' "$b_index")
+assert "test -n \"$old_id\" && echo found" found
+assert "machine $b bootstrap dotfiles history show $old_id --json | jq -r .uuid" "$oldest"
+
+# Rolling back to an old checkpoint on the lazy index derives only what the
+# replay reads and records the outcome normally.
+assert_succeed "machine $b bootstrap dotfiles rollback \~/.lazy-file --to $old_id --yes"
+assert "cat $b/.lazy-file" "$oldest_content"
+
+# Keep the lazy rows, derive every record, then move history with an
+# annotation so the next rebuild takes the full path: its ids must match the
+# lazy index exactly.
+cp "$b_index" "$PWD/lazy-index.json"
+assert_succeed "machine $b bootstrap dotfiles history --json -n 0 >/dev/null"
+assert_succeed "machine $b bootstrap dotfiles history describe latest 'force full rebuild'"
+jq -S . "$PWD/lazy-index.json" >"$PWD/lazy-index.norm"
+jq -S . "$b_index" >"$PWD/full-index.norm"
+assert_succeed "cmp -s \"$PWD/lazy-index.norm\" \"$PWD/full-index.norm\""
+
+# A fresh cold index rebuilt from Git selects and restores an old checkpoint,
+# deriving only the records it reads.
+rm -rf "$b_state/history/index"
+assert "machine $b bootstrap dotfiles history show commit:$oldest --json | jq -r .uuid" "$oldest"
+new_old_id=$(jq -r --arg commit "$oldest" '.entries[] | select(.commit == $commit) | .id' "$b_index")
+assert_succeed "machine $b bootstrap dotfiles rollback \~/.lazy-file --to $new_old_id --yes"
+assert "cat $b/.lazy-file" "$oldest_content"

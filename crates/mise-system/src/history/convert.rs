@@ -59,7 +59,7 @@ impl Store {
         // Each record kept only in the index cache, read before the swap.
         let mut checkpoints = vec![];
         for entry in store::load_index_in(state_dir)?.entries {
-            if let Some(checkpoint) = store::read_meta_cache_in(state_dir, &entry.uuid)? {
+            if let Some(checkpoint) = store::read_meta_cache_file_in(state_dir, &entry.uuid)? {
                 checkpoints.push(checkpoint);
             }
         }
